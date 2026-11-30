@@ -1,6 +1,7 @@
 import { GUANLAN_MARK_SVG, brandCss } from "../brand";
 import { managementCss } from "./styles";
 import type { ManagementSnapshot, ManagementSource } from "./service";
+import { managementTabs, managementHref, type ManagementTab, type ManagementView } from "./view";
 
 const escapeHtml = (value: string): string => value
   .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
@@ -44,66 +45,107 @@ function subscriptionForm(source: ManagementSource, level: "account" | "consumer
     (value === null ? (level === "account" ? "订阅" : "设置覆盖") : "保存") + '</button></form>' + remove;
 }
 
-function sourceCard(source: ManagementSource): string {
+function sourceCard(source: ManagementSource, tab: ManagementTab): string {
   const status = statusInfo(source);
   const effective = source.effectiveOrigin
     ? '<strong>已订阅</strong> · ' + originLabel(source.effectiveOrigin) + ' · 偏好 ' + source.effectiveIntervalHours + ' 小时'
     : "未订阅";
+  const href = (kind: "subscription" | "health") =>
+    escapeHtml(managementHref(tab, { kind, source: source.url }));
   return `<article class="source-card">
     <div class="source-head"><div><div class="source-title"><h3>${escapeHtml(source.label)}</h3></div>
       <a class="source-url" href="${escapeHtml(source.url)}" target="_blank" rel="noreferrer">${escapeHtml(source.url)}</a></div>
       <span class="badge ${status.klass}">${status.label}</span></div>
     <div class="effective">${effective}</div>
-    ${subscriptionForm(source, "account", source.accountIntervalHours)}
-    <details><summary>高级订阅设置</summary><div class="advanced">
-      <div class="level-head"><strong>账户共享订阅</strong><span>${source.accountIntervalHours === null ? "未设置" : source.accountIntervalHours + " 小时"}</span></div>
-      <div class="level-head"><strong>当前消费者覆盖</strong><span>${source.consumerIntervalHours === null ? "继承账户" : source.consumerIntervalHours + " 小时"}</span></div>
+    <div class="source-actions"><a class="ghost-btn action-primary" href="${href("subscription")}">${source.effectiveOrigin ? "编辑订阅" : "订阅"}</a>
+      <a class="ghost-btn" href="${href("health")}">采集详情</a></div>
+  </article>`;
+}
+
+function subscriptionDialog(source: ManagementSource): string {
+  return `<p class="modal-description">设置你的订阅偏好。偏好周期目前不改变平台实际采集周期。</p>
+    <section class="modal-section"><div class="level-head"><strong>账户共享订阅</strong><span>${source.accountIntervalHours === null ? "未设置" : source.accountIntervalHours + " 小时"}</span></div>
+      ${subscriptionForm(source, "account", source.accountIntervalHours)}
+    </section>
+    <section class="modal-section"><div class="level-head"><strong>当前消费者覆盖</strong><span>${source.consumerIntervalHours === null ? "继承账户" : source.consumerIntervalHours + " 小时"}</span></div>
       ${subscriptionForm(source, "consumer", source.consumerIntervalHours)}
       <p class="effective">生效层级：${source.effectiveIntervalSource ? originLabel(source.effectiveIntervalSource) : "—"}；不改变其他消费者的配置。</p>
-    </div></details>
-    <details><summary>采集详情</summary><div class="advanced source-meta">
+    </section>`;
+}
+
+function healthDialog(source: ManagementSource): string {
+  const status = statusInfo(source);
+  return `<p class="modal-description"><span class="badge ${status.klass}">${status.label}</span> · 以下为平台实际采集状态。</p>
+    <div class="source-meta">
       <div class="meta"><span>最近采集检查</span><strong>${formatTime(source.lastCheckedAt)}</strong></div>
       <div class="meta"><span>下次计划采集</span><strong>${formatTime(source.dueAt)}</strong></div>
       <div class="meta"><span>平台采集周期</span><strong>${source.schedulerIntervalHours === null ? "—" : source.schedulerIntervalHours + " 小时"}</strong></div>
       <div class="meta"><span>重试次数</span><strong>${source.retryCount ?? "—"}</strong></div>
       <div class="meta"><span>最近错误</span><strong>${escapeHtml(source.lastError ?? "—")}</strong></div>
-    </div></details>
-  </article>`;
+    </div>`;
 }
 
-export function renderManagementPage(snapshot: ManagementSnapshot, options: { notice?: string | null } = {}): string {
+function renderDialog(source: ManagementSource, view: ManagementView): string {
+  const edit = view.dialog?.kind === "subscription";
+  const title = edit ? "订阅设置" : "采集详情";
+  const close = escapeHtml(managementHref(view.tab));
+  return `<div class="modal-backdrop"><dialog open class="management-modal" aria-modal="true" aria-labelledby="modal-title">
+    <header class="modal-header"><div><h2 id="modal-title">${title}</h2><p>${escapeHtml(source.label)}</p></div>
+      <a class="modal-close" href="${close}" aria-label="关闭弹窗" autofocus>×</a></header>
+    <div class="modal-body">${edit ? subscriptionDialog(source) : healthDialog(source)}</div>
+    <footer class="modal-footer"><a class="ghost-btn" href="${close}">关闭</a></footer>
+  </dialog></div>`;
+}
+
+export function findDialogSource(snapshot: ManagementSnapshot, view: ManagementView): ManagementSource | undefined {
+  if (!view.dialog) return undefined;
+  return snapshot.sources.find(source => source.url === view.dialog?.source &&
+    (view.tab === "subscriptions" ? source.effectiveOrigin !== null : source.effectiveOrigin === null));
+}
+
+export function renderManagementPage(snapshot: ManagementSnapshot, view: ManagementView = { tab: "subscriptions" }): string {
   const subscribed = snapshot.sources.filter(source => source.effectiveOrigin !== null);
   const discover = snapshot.sources.filter(source => source.effectiveOrigin === null);
   const failed = subscribed.filter(source => source.lastStatus === "failed").length;
-  const message = options.notice === "updated" ? "订阅已保存。" :
-    options.notice === "unchanged" ? "订阅没有变化。" :
-    options.notice === "removed" ? "订阅设置已取消，当前有效配置已更新。" : "";
-  const interests = snapshot.interests.length
-    ? snapshot.interests.map(item => '<span class="interest">' + escapeHtml(item.value) +
-      '<small>' + originLabel(item.origin) + '</small></span>').join("")
-    : "暂无关注点";
+  const message = view.notice === "updated" ? "订阅已保存。" :
+    view.notice === "unchanged" ? "订阅没有变化。" :
+    view.notice === "removed" ? "订阅设置已取消，当前有效配置已更新。" : "";
+  const active = managementTabs.find(item => item.id === view.tab)!;
+  const navigation = managementTabs.map(item =>
+    `<a href="${escapeHtml(managementHref(item.id))}"${item.id === view.tab ? ' aria-current="page"' : ""}>${item.label}</a>`).join("");
+  let description: string;
+  let content: string;
+  if (view.tab === "subscriptions") {
+    description = "选择你关心的资讯来源，观澜会为你的 Mira 持续收集新闻。";
+    content = `<div class="summary"><span><strong>${subscribed.length}</strong>个订阅</span><span><strong>${failed}</strong>个采集异常</span></div>
+      <div class="source-list">${subscribed.length ? subscribed.map(source => sourceCard(source, view.tab)).join("") : '<div class="empty">还没有订阅。<a href="/manage?tab=discover">发现新闻源 →</a></div>'}</div>`;
+  } else if (view.tab === "discover") {
+    description = "浏览观澜已批准的公共来源。";
+    content = `<div class="source-list">${discover.length ? discover.map(source => sourceCard(source, view.tab)).join("") : '<div class="empty">当前目录中的来源均已订阅。</div>'}</div><p class="effective">自定义 RSS / Atom 尚未开放。</p>`;
+  } else if (view.tab === "interests") {
+    description = "当前仅可查看，编辑尚未开放。";
+    const interests = snapshot.interests.length ? snapshot.interests.map(item =>
+      '<span class="interest">' + escapeHtml(item.value) + '<small>' + originLabel(item.origin) + '</small></span>').join("") : "暂无关注点";
+    content = `<div class="settings-list"><div class="setting"><div class="interests">${interests}</div></div></div>`;
+  } else {
+    description = "管理当前观澜的账户身份与连接。";
+    content = `<div class="settings-list"><div class="setting"><div><strong>Mira ID</strong><p>新闻订阅与阅读记忆归属于此账号。</p></div><code>${escapeHtml(maskId(snapshot.accountId))}</code></div>
+      <div class="setting"><div><strong>当前消费者</strong><p>当前与账号绑定；消费者管理尚未开放。</p></div><code>${escapeHtml(maskId(snapshot.consumerId))}</code></div></div>`;
+  }
+  const source = findDialogSource(snapshot, view);
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>我的观澜 · Guanlan</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><style>${brandCss()}\n${managementCss}</style></head><body>
-<main class="manage-shell">
+<title>${active.label} · 观澜</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><style>${brandCss()}
+${managementCss}</style></head><body>
+<main class="manage-shell"${source ? " inert" : ""}>
   <header class="manage-top"><a class="manage-brand" href="/">${GUANLAN_MARK_SVG}<span>观澜 <small>Guanlan</small></span></a>
-    <div class="manage-actions"><a class="ghost-btn" href="#account">Mira ID</a><form method="post" action="/manage/logout"><button type="submit">退出</button></form></div>
+    <div class="manage-actions"><a class="ghost-btn" href="/manage?tab=account">Mira ID</a><form method="post" action="/manage/logout"><button type="submit">退出</button></form></div>
   </header>
-  <nav class="manage-nav" aria-label="我的观澜"><a href="#subscriptions">我的新闻源</a><a href="#discover">发现来源</a><a href="#interests">关注点</a><a href="#account">账号设置</a></nav>
+  <nav class="manage-nav" aria-label="我的观澜">${navigation}</nav>
   <div class="workspace">
-    <section class="manage-hero"><div class="eyebrow">MY GUANLAN</div><h1>我的新闻源</h1><p>选择你关心的资讯来源，观澜会为你的 Mira 持续收集新闻。</p></section>
-    <div class="summary"><span><strong>${subscribed.length}</strong>个订阅</span><span><strong>${snapshot.interests.length}</strong>个关注点</span><span><strong>${failed}</strong>个订阅采集异常</span></div>
+    <section class="manage-hero"><div class="eyebrow">MY GUANLAN</div><h1>${active.label}</h1><p>${description}</p></section>
     ${message ? '<div class="notice" role="status">' + message + '</div>' : ""}
-    <section class="manage-section" id="subscriptions"><div class="section-head"><h2>已订阅</h2><p>偏好周期目前不改变平台实际采集周期。</p></div>
-      <div class="source-list">${subscribed.length ? subscribed.map(sourceCard).join("") : '<div class="empty">还没有订阅，试试下方的新闻源。</div>'}</div></section>
-    <section class="manage-section" id="discover"><div class="section-head"><h2>发现来源</h2><p>观澜已批准的公共来源。</p></div>
-      <div class="source-list">${discover.length ? discover.map(sourceCard).join("") : '<div class="empty">当前目录中的来源均已订阅。</div>'}</div>
-      <p class="effective">自定义 RSS / Atom 尚未开放。</p></section>
-    <section class="manage-section" id="interests"><div class="section-head"><h2>我的关注点</h2><p>当前仅可查看，编辑尚未开放。</p></div>
-      <div class="settings-list"><div class="setting"><div class="interests">${interests}</div></div></div></section>
-    <section class="manage-section" id="account"><div class="section-head"><h2>账号设置</h2></div>
-      <div class="settings-list"><div class="setting"><div><strong>Mira ID</strong><p>新闻订阅与阅读记忆归属于此账号。</p></div><code>${escapeHtml(maskId(snapshot.accountId))}</code></div>
-      <div class="setting"><div><strong>当前消费者</strong><p>当前与账号绑定；消费者管理尚未开放。</p></div><code>${escapeHtml(maskId(snapshot.consumerId))}</code></div></div></section>
+    <section class="manage-section" aria-label="${active.label}">${content}</section>
     <footer class="manage-foot">观世界 · 识时势　/　观澜 Guanlan</footer>
   </div>
-</main></body></html>`;
+</main>${source ? renderDialog(source, view) : ""}</body></html>`;
 }

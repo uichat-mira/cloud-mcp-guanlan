@@ -110,7 +110,7 @@ test("management session is unavailable without a valid dedicated signing secret
 });
 
 test("management page renders effective configuration without exposing identity write fields or unsafe HTML", () => {
-  const html = renderManagementPage({
+  const snapshot = {
     accountId: '<account onmouseover="x">',
     consumerId: "consumer-a",
     sources: [{
@@ -131,20 +131,35 @@ test("management page renders effective configuration without exposing identity 
       effectiveIntervalSource: "consumer",
     }],
     interests: [{ kind: "keyword", value: "<AI>", origin: "account" }],
-  }, { notice: "updated" });
+  };
+  const html = renderManagementPage(snapshot, { tab: "subscriptions", notice: "updated" });
+  const edit = renderManagementPage(snapshot, { tab: "subscriptions", dialog: { kind: "subscription", source: snapshot.sources[0].url } });
+  const health = renderManagementPage(snapshot, { tab: "subscriptions", dialog: { kind: "health", source: snapshot.sources[0].url } });
+  const interests = renderManagementPage(snapshot, { tab: "interests" });
+  const discover = renderManagementPage(snapshot, { tab: "discover" });
+  const account = renderManagementPage(snapshot, { tab: "account" });
 
   assert.match(html, /我的新闻源/);
-  assert.match(html, /账户共享订阅/);
-  assert.match(html, /当前消费者覆盖/);
-  assert.match(html, /自定义 RSS \/ Atom/);
-  assert.match(html, /尚未开放/);
+  assert.match(edit, /账户共享订阅/);
+  assert.match(edit, /当前消费者覆盖/);
+  assert.match(discover, /自定义 RSS \/ Atom/);
+  assert.match(discover, /尚未开放/);
   assert.equal(html.includes("<script>alert"), false);
   assert.equal(html.includes("<img src=x"), false);
   assert.match(html, /&lt;script&gt;alert/);
-  assert.match(html, /&lt;img src=x onerror=&quot;x&quot;&gt;/);
-  assert.match(html, /&lt;AI&gt;/);
+  assert.match(health, /&lt;img src=x onerror=&quot;x&quot;&gt;/);
+  assert.match(interests, /&lt;AI&gt;/);
   assert.equal(html.includes('name="accountId"'), false);
   assert.equal(html.includes('name="consumerId"'), false);
-  assert.match(html, /name="sourceId"/);
-  assert.match(html, /name="intervalHours"/);
+  assert.match(edit, /name="sourceId"/);
+  assert.match(edit, /name="intervalHours"/);
+  assert.doesNotMatch(html, /<details|<dialog|name="intervalHours"|&lt;AI&gt;/);
+  assert.match(edit, /<dialog open[^>]*aria-modal="true"/);
+  assert.match(edit, /<main class="manage-shell" inert>/);
+  assert.doesNotMatch(health, /name="intervalHours"/);
+  assert.match(interests, /aria-current="page">关注点/);
+  assert.doesNotMatch(interests, /<article class="source-card"/);
+  assert.match(account, /当前消费者/);
+  assert.doesNotMatch(account, /&lt;AI&gt;|<article class="source-card"/);
+  assert.doesNotMatch(html, /href="#/);
 });

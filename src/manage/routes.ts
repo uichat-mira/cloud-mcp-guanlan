@@ -7,7 +7,8 @@ import {
   type GuanlanManagementAuthority,
 } from "../subscription-mutations";
 import { ManagementReadError, readManagementSnapshot } from "./service";
-import { renderManagementPage } from "./page";
+import { findDialogSource, renderManagementPage } from "./page";
+import { parseManagementView } from "./view";
 import {
   clearManagementSessionCookie,
   MANAGEMENT_LOGOUT_PATH,
@@ -87,16 +88,6 @@ function parseMutationBody(body:string):ParsedMutation|null{
   return{level,op,sourceId,intervalHours:Number(intervalRaw)};
 }
 
-function noticeFromUrl(url:URL):string|null{
-  if(url.search==="")return null;
-  let unexpected=false;
-  url.searchParams.forEach((_value,key)=>{if(key!=="notice")unexpected=true;});
-  if(unexpected)return null;
-  const values=url.searchParams.getAll("notice");
-  if(values.length!==1)return null;
-  return ["updated","unchanged","removed"].includes(values[0]!)?values[0]!:null;
-}
-
 async function requireSession(request:Request,env:ManagementEnv){
   return readManagementSession(request,env);
 }
@@ -133,13 +124,16 @@ export async function handleManagementRequest(
     if(request.method!=="GET"){
       return errorPage(405,"请求方式不支持","管理首页只接受 GET 请求。","method_not_allowed","/manage","返回管理");
     }
-    const notice=noticeFromUrl(url);
-    if(url.search!==""&&!notice){
+    const view=parseManagementView(url.searchParams);
+    if(!view){
       return errorPage(400,"参数无效","管理页包含无法识别的参数。","unexpected_parameter","/manage","返回管理");
     }
     try{
       const snapshot=await readManagementSnapshot(env.DB,session.principal);
-      return new Response(renderManagementPage(snapshot,{notice}),{status:200,headers:securityHeaders()});
+      if(view.dialog&&!findDialogSource(snapshot,view)){
+        return errorPage(404,"来源不可用","当前列表中没有该来源。","source_unavailable","/manage","返回管理");
+      }
+      return new Response(renderManagementPage(snapshot,view),{status:200,headers:securityHeaders()});
     }catch(error){
       if(error instanceof ManagementReadError&&error.code==="subject_unavailable"){
         return errorPage(409,"观澜空间尚未准备好","当前 Mira ID 主体还没有可用的观澜账户/消费者空间。",error.message,"/","返回观澜");

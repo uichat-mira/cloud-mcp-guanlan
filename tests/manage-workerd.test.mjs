@@ -117,11 +117,23 @@ test("real workerd/D1 management route reads only the authenticated account and 
     assert.match(response.headers.get("cache-control"), /no-store/);
     const html = await response.text();
     assert.match(html, /我的新闻源/);
-    assert.match(html, /Cloudflare changelog RSS/);
-    assert.match(html, /采集正常/);
-    assert.match(html, /Hacker News RSS/);
-    assert.match(html, /feed_http_503/);
-    assert.match(html, />AI</);
+    assert.doesNotMatch(html, /<article class="source-card"/);
+    const discover = await mf.dispatchFetch(ORIGIN + "/manage?tab=discover", { headers: { cookie } });
+    assert.equal(discover.status, 200);
+    const catalog = await discover.text();
+    assert.match(catalog, /Cloudflare changelog RSS/);
+    assert.match(catalog, /采集正常/);
+    assert.match(catalog, /Hacker News RSS/);
+    assert.doesNotMatch(catalog, /feed_http_503|name="intervalHours"/);
+    const health = await mf.dispatchFetch(ORIGIN + "/manage?" + new URLSearchParams({ tab: "discover", dialog: "health", source: HN }), { headers: { cookie } });
+    assert.equal(health.status, 200);
+    assert.match(await health.text(), /feed_http_503/);
+    const interests = await mf.dispatchFetch(ORIGIN + "/manage?tab=interests", { headers: { cookie } });
+    assert.match(await interests.text(), />AI</);
+    for (const query of ["tab=account&tab=discover", "tab=unknown", "tab=discover&accountId=account-b", "tab=account&dialog=health&source=x"]) {
+      assert.equal((await mf.dispatchFetch(ORIGIN + "/manage?" + query, { headers: { cookie } })).status, 400);
+    }
+    assert.equal((await mf.dispatchFetch(ORIGIN + "/manage?" + new URLSearchParams({ tab: "discover", dialog: "health", source: "https://unknown.example/feed" }), { headers: { cookie } })).status, 404);
     assert.equal(html.includes("account-b"), false);
     assert.equal(html.includes('name="accountId"'), false);
     assert.equal(html.includes('name="consumerId"'), false);
@@ -157,8 +169,13 @@ test("real workerd/D1 management writes reuse GLN-011 account/consumer mutation 
     const page = await mf.dispatchFetch(ORIGIN + "/manage", { headers: { cookie } });
     const html = await page.text();
     assert.match(html, /账户与消费者 · 偏好 8 小时/);
-    assert.match(html, /4 小时/);
-    assert.match(html, /8 小时/);
+    assert.doesNotMatch(html, /name="intervalHours"/);
+    const edit = await mf.dispatchFetch(ORIGIN + "/manage?" + new URLSearchParams({ tab: "subscriptions", dialog: "subscription", source: CF }), { headers: { cookie } });
+    assert.equal(edit.status, 200);
+    const modal = await edit.text();
+    assert.match(modal, /<dialog open/);
+    assert.match(modal, /4 小时/);
+    assert.match(modal, /8 小时/);
 
     response = await post(mf, cookie,
       new URLSearchParams({ level: "consumer", op: "remove", sourceId: "src-cf" }).toString());
