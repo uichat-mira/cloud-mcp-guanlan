@@ -57,7 +57,7 @@ const rows = async (db, sql, ...values) => (await db.prepare(sql).bind(...values
 async function seed(db) {
   await insert(db,
     "INSERT INTO poc_sources(id,url,interval_hours,due_at,last_status,last_checked_at,retry_count) VALUES(?,?,?,?,?,?,?)",
-    "src-cf", CF, 1, "2026-11-27T06:00:00.000Z", "success", "2026-11-27T05:00:00.000Z", 0);
+    "src-cf", CF, 1, "2026-11-27T06:00:00.000Z", "succeeded", "2026-11-27T05:00:00.000Z", 0);
   await insert(db,
     "INSERT INTO poc_sources(id,url,interval_hours,due_at,last_status,last_error,last_checked_at,retry_count) VALUES(?,?,?,?,?,?,?,?)",
     "src-hn", HN, 2, "2026-11-27T05:40:00.000Z", "failed", "feed_http_503", "2026-11-27T05:10:00.000Z", 2);
@@ -116,8 +116,9 @@ test("real workerd/D1 management route reads only the authenticated account and 
     assert.equal(response.status, 200);
     assert.match(response.headers.get("cache-control"), /no-store/);
     const html = await response.text();
-    assert.match(html, /配置与采集/);
+    assert.match(html, /我的新闻源/);
     assert.match(html, /Cloudflare changelog RSS/);
+    assert.match(html, /采集正常/);
     assert.match(html, /Hacker News RSS/);
     assert.match(html, /feed_http_503/);
     assert.match(html, />AI</);
@@ -155,7 +156,7 @@ test("real workerd/D1 management writes reuse GLN-011 account/consumer mutation 
 
     const page = await mf.dispatchFetch(ORIGIN + "/manage", { headers: { cookie } });
     const html = await page.text();
-    assert.match(html, /有效：both · 8h/);
+    assert.match(html, /账户与消费者 · 偏好 8 小时/);
     assert.match(html, /4 小时/);
     assert.match(html, /8 小时/);
 
@@ -232,6 +233,6 @@ test("management refuses to hide an effective subscription outside the approved 
     const html = await response.text();
     assert.match(html, /暂时无法读取配置/);
     assert.match(html, /management_storage_unavailable/);
-    assert.doesNotMatch(html, /配置与采集/);
+    assert.doesNotMatch(html, /我的新闻源/);
   });
 });

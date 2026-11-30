@@ -133,7 +133,7 @@ test("management page renders effective configuration without exposing identity 
     interests: [{ kind: "keyword", value: "<AI>", origin: "account" }],
   }, { notice: "updated" });
 
-  assert.match(html, /配置与采集/);
+  assert.match(html, /我的新闻源/);
   assert.match(html, /账户共享订阅/);
   assert.match(html, /当前消费者覆盖/);
   assert.match(html, /自定义 RSS \/ Atom/);

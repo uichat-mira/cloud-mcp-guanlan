@@ -112,7 +112,8 @@ GLN-015 首期 `consumerId = sub`。V1 不引入命名 consumer 的管理状态�
 
 - 服务端渲染，核心功能无 JavaScript 依赖；
 - 与 Guanlan 品牌层共用 mark / tokens / typography；
-- source health、effective configuration 与 account/consumer override 在一页可见；
+- 以「我的新闻源 / 发现来源 / 关注点 / 账号设置」为用户信息架构；默认展示订阅，高级消费者配置与采集诊断使用可展开详情；
+- 明确偏好周期与实际平台采集周期的区别；移动端保留退出入口；
 - “尚未开放”能力必须明确标注，不能画出伪可用按钮；
 - 动态文本 HTML escape；
 - management 响应 `no-store`；
