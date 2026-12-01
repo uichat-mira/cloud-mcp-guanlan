@@ -563,10 +563,10 @@ test("real D1: WHOAMI still reports the token-derived identity and the tool stay
     const { client } = await connect(mf, "fixture-consumer-1", modern());
     try {
       const listed = await client.listTools();
-      assert.deepEqual(listed.tools.map(tool => tool.name).sort(), ["guanlan_news_decide", "guanlan_news_recent", "guanlan_whoami"]);
+      assert.deepEqual(listed.tools.map(tool => tool.name).sort(), ["guanlan_news_recent", "guanlan_whoami"]);
       for (const tool of listed.tools) {
         assert.equal(tool.annotations?.destructiveHint, false);
-        if (tool.name !== "guanlan_news_decide") assert.equal(tool.annotations?.readOnlyHint, true);
+        assert.equal(tool.annotations?.readOnlyHint, true);
       }
       const whoami = await client.callTool({ name: "guanlan_whoami", arguments: {} });
       assert.equal(whoami.structuredContent.accountId, "account-a");

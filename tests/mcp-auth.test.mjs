@@ -214,7 +214,7 @@ test("modern tools/list and tools/call use the shared capability definitions", a
       },
       body: JSON.stringify(envelope),
     },
-    "fixture-consumer-1",
+    "fixture-writer-1",
   );
   assert.equal(listResponse.status, 200);
   assert.equal(listResponse.headers.get("mcp-session-id"), null);

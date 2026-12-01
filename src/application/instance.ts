@@ -125,6 +125,10 @@ export function applicationManifest(
             toolRef: NEWS_TOOL_NAME,
             riskHints: ["sensitive-data-read"],
           },
+          {
+            toolRef: DECIDE_TOOL_NAME,
+            riskHints: ["sensitive-data-read"],
+          },
         ],
       },
     ],

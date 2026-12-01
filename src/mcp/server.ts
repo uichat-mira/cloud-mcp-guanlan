@@ -190,60 +190,63 @@ function buildMcpServer(
     },
   );
 
-  server.registerTool(
-    DECIDE_TOOL_NAME,
-    {
-      title: "Decide a Cloud Guanlan news item",
-      description: DECIDE_TOOL_DESCRIPTION,
-      inputSchema: DECIDE_INPUT_SCHEMA,
-      outputSchema: DECIDE_OUTPUT_SCHEMA,
-      annotations: WRITE_ANNOTATIONS,
-    },
-    async (args) => {
-      // Independent write authority. The bearer gate already proved the read
-      // scope; a read-only credential must still never reach the ledger.
-      if (!hasWriteScope(principal.scopes)) {
-        return {
-          content: [{
-            type: "text",
-            text: `${DECIDE_TOOL_ERRORS.forbidden}: this credential does not carry the ${GUANLAN_WRITE_SCOPE} scope; read access never grants state changes.`,
-          }],
-          isError: true,
-        };
-      }
-      try {
-        const outcome = await decider.decide(principal, {
-          url: args.url,
-          status: args.status,
-          expectedVersion: args.expectedVersion,
-          operationId: args.operationId,
-          reason: args.reason,
-          outcomeUrl: args.outcomeUrl,
-        });
-        if (outcome.ok) {
-          const structured = decisionResultOf(outcome);
+  // Expose write capability only to a credential that actually carries it.
+  if (hasWriteScope(principal.scopes)) {
+    server.registerTool(
+      DECIDE_TOOL_NAME,
+      {
+        title: "Decide a Cloud Guanlan news item",
+        description: DECIDE_TOOL_DESCRIPTION,
+        inputSchema: DECIDE_INPUT_SCHEMA,
+        outputSchema: DECIDE_OUTPUT_SCHEMA,
+        annotations: WRITE_ANNOTATIONS,
+      },
+      async (args) => {
+        // Independent write authority. The bearer gate already proved the read
+        // scope; a read-only credential must still never reach the ledger.
+        if (!hasWriteScope(principal.scopes)) {
           return {
-            content: [{ type: "text", text: renderDecisionMarkdown(structured) }],
-            structuredContent: structured,
+            content: [{
+              type: "text",
+              text: `${DECIDE_TOOL_ERRORS.forbidden}: this credential does not carry the ${GUANLAN_WRITE_SCOPE} scope; read access never grants state changes.`,
+            }],
+            isError: true,
           };
         }
-        return {
-          content: [{ type: "text", text: decisionErrorText(outcome) }],
-          isError: true,
-        };
-      } catch {
-        // A ledger/D1 failure is an explicit storage error, never a conflict,
-        // a denial or an implied success.
-        return {
-          content: [{
-            type: "text",
-            text: `${DECIDE_TOOL_ERRORS.unavailable}: the decision ledger could not be written; retry later.`,
-          }],
-          isError: true,
-        };
-      }
-    },
-  );
+        try {
+          const outcome = await decider.decide(principal, {
+            url: args.url,
+            status: args.status,
+            expectedVersion: args.expectedVersion,
+            operationId: args.operationId,
+            reason: args.reason,
+            outcomeUrl: args.outcomeUrl,
+          });
+          if (outcome.ok) {
+            const structured = decisionResultOf(outcome);
+            return {
+              content: [{ type: "text", text: renderDecisionMarkdown(structured) }],
+              structuredContent: structured,
+            };
+          }
+          return {
+            content: [{ type: "text", text: decisionErrorText(outcome) }],
+            isError: true,
+          };
+        } catch {
+          // A ledger/D1 failure is an explicit storage error, never a conflict,
+          // a denial or an implied success.
+          return {
+            content: [{
+              type: "text",
+              text: `${DECIDE_TOOL_ERRORS.unavailable}: the decision ledger could not be written; retry later.`,
+            }],
+            isError: true,
+          };
+        }
+      },
+    );
+  }
 
   return server;
 }
