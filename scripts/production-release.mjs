@@ -81,7 +81,7 @@ async function prepare() {
   await mkdir(directory,{recursive:true,mode:0o700});
   await writeFile(directory+"/wrangler.json",JSON.stringify(plan.config,null,2),{mode:0o600});
   await writeFile(directory+"/anchor.json",JSON.stringify({version:plan.rollbackVersion,bookmark:backup.bookmark,revision:plan.manifestRevision}),{mode:0o600});
-  console.log("Production preflight OK; rollback version: "+plan.rollbackVersion);
+  console.log("Production preflight OK; rollback anchor recorded in Actions summary.");
   if(!plan.ownerBootstrapConfigured) console.log("Owner bootstrap secret is not configured; existing Owner login is unaffected.");
   if(process.env.GITHUB_STEP_SUMMARY) await writeFile(process.env.GITHUB_STEP_SUMMARY,
     "Previous Worker version: `"+plan.rollbackVersion+"`\n\nD1 pre-migration bookmark: `"+backup.bookmark+"`\n",{flag:"a"});
