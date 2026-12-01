@@ -95,7 +95,7 @@ function securityHeaders(contentType = "text/html; charset=utf-8"): Headers {
     pragma: "no-cache",
     "content-type": contentType,
     "content-security-policy":
-      "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
+      "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'",
     "referrer-policy": "no-referrer",
     "x-content-type-options": "nosniff",
   });
