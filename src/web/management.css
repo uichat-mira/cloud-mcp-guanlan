@@ -20,7 +20,7 @@ body{background:var(--canvas);color:var(--ink);font-size:14px}
 .inline-form input[type=number]{width:70px;border:1px solid var(--line);padding:8px;border-radius:var(--radius-md);background:var(--surface);color:inherit;font:inherit}
 button,.ghost-btn{font:inherit;font-size:13px;min-height:36px;padding:7px 13px;border:1px solid var(--line);border-radius:var(--radius-md);background:var(--surface);color:inherit;cursor:pointer;text-decoration:none}
 button.primary{background:var(--accent);border-color:var(--accent);color:white}.inline-form .secondary{color:var(--muted);background:transparent;border-color:transparent}button:disabled{opacity:.5;cursor:not-allowed}
-.manage-actions{display:flex;align-items:center;gap:8px}.manage-actions form{margin:0}
+.manage-actions{display:flex;align-items:center;gap:8px}
 
 .level-head{display:flex;justify-content:space-between;gap:12px;font-size:13px}.level-head span{color:var(--muted)}
 .source-meta{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:10px}.meta span{display:block;font-size:11px;color:var(--muted)}.meta strong{display:block;font-size:12px;font-weight:500;margin-top:4px;overflow-wrap:anywhere}
@@ -51,3 +51,5 @@ body:has(.modal-backdrop){overflow:hidden}
   .manage-layout .workspace{margin:0}
   .manage-layout .manage-section{margin-top:0}
 }
+
+.account-menu{position:relative;flex-shrink:0}.account-trigger{display:inline-flex;align-items:center;gap:8px}.account-chevron{width:6px;height:6px;border-right:1px solid currentColor;border-bottom:1px solid currentColor;transform:rotate(45deg);margin-top:-3px}.account-dropdown{position:absolute;right:0;top:calc(100% + 4px);z-index:20;min-width:124px;padding:4px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-lg);box-shadow:0 5px 18px rgba(0,0,0,.08)}.account-dropdown[hidden]{display:none}.account-menu .account-dropdown button{display:block;width:100%;text-align:left;padding:8px 12px;color:var(--ink)}.account-menu .account-dropdown button:not(:disabled):hover,.account-menu .account-dropdown button:focus-visible{background:var(--accent-bg)}

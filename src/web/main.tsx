@@ -5,6 +5,7 @@ import { isManagementTab, managementTabs, type ManagementTab } from "../manage/v
 import type { ManagementSnapshot } from "../manage/service";
 import { changeSubscription, logout, ManagementApiError, readSnapshot, type SubscriptionMutation } from "./api";
 import { HealthDetails, originLabel, SourceRow, SubscriptionDetails } from "./Source";
+import { AccountMenu } from "./AccountMenu";
 import "./management.css";
 
 type Modal = { kind: "subscription" | "health"; source: string };
@@ -97,7 +98,7 @@ function App() {
     {preview && <div className="preview-banner">视觉预览 · 示例数据 · 不连接真实账户或数据库 · 表单不可提交</div>}
     <main className="manage-shell manage-layout">
       <header className="manage-top"><a className="manage-brand" href="/"><img src="/favicon.svg" alt=""/><span>观澜 <small>Guanlan</small></span></a>
-        <div className="manage-actions"><button className="ghost-btn" onClick={() => selectTab("account")}>Mira ID</button><button onClick={() => void signOut()} disabled={busy || preview || expired}>退出</button></div>
+        <AccountMenu label="Mira ID" disabled={busy || preview || expired || loading || !snapshot} onAccount={() => selectTab("account")} onLogout={() => void signOut()}/>
       </header>
       <nav className="manage-nav" aria-label="我的观澜">{managementTabs.map(item =>
         <button key={item.id} aria-current={tab === item.id ? "page" : undefined} onClick={() => selectTab(item.id)}>{item.label}</button>
