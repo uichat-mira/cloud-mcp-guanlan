@@ -118,7 +118,6 @@ function App() {
             <div className="setting"><div><strong>当前消费者</strong><p>当前与账号绑定；消费者管理尚未开放。</p></div><code>{maskId(snapshot.consumerId)}</code></div>
           </div>}
         </section>}
-        <footer className="manage-foot">观世界 · 识时势　/　观澜 Guanlan</footer>
       </div>
     </main>
     <Dialog.Root open={Boolean(modal && selected)} onOpenChange={value => { if (!value && !busy) setModal(null); }}>
