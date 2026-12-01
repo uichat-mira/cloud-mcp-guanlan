@@ -110,15 +110,14 @@ GLN-015 首期 `consumerId = sub`。V1 不引入命名 consumer 的管理状态�
 
 ## 6. UI 约束
 
-- 服务端渲染，核心功能无 JavaScript 依赖；
-- 与 Guanlan 品牌层共用 mark / tokens / typography；
-- 以「我的新闻源 / 发现来源 / 关注点 / 账号设置」为用户信息架构；每个 Tab 只渲染自己的内容，使用受控 query 导航而非锚点；订阅编辑、消费者覆盖、采集诊断均通过独立弹窗展示，后台仍需验证同一会话和来源范围；
+目标技术栈及交互规范以 [产品设计 §1.2](../product-design.md#12-web-管理前端技术决议2026-12-01维护者确认) 为准。
+
+当前 PR 的手写 HTML SSR、query 跳转弹窗、无 JavaScript 核心功能与 PRG 是迁移前实现，不再是目标架构约束。迁移保留现有身份、授权、读取及 mutation 领域合同；前端通过同源接口提交并重新读取可信结果。接口、静态资源及 CSP 的具体调整须在实现后同步本文，并以测试证明权限隔离与错误行为不退化。禁止将账户/消费者身份选择字段或服务端秘密交给浏览器。
+
+- “尚未开放”能力必须明确标注，不得提供伪可用操作；
 - 明确偏好周期与实际平台采集周期的区别；移动端保留退出入口；
-- “尚未开放”能力必须明确标注，不能画出伪可用按钮；
-- 动态文本 HTML escape；
-- management 响应 `no-store`；
-- CSP 默认拒绝外部资源，管理页只允许 self form action；
-- 管理 POST 采用 PRG（Post/Redirect/Get）。
+- 动态文本安全渲染，私人管理数据保持 no-store，CSP 最小授权；
+- 不因框架迁移修改 MCP 或 D1 业务语义。
 
 ## 7. 验证
 
@@ -127,7 +126,7 @@ GLN-015 首期 `consumerId = sub`。V1 不引入命名 consumer 的管理状态�
 - T1/T2：session 签发/篡改/过期/app drift、OAuth token 不持久化、HTML escaping、表单不含 identity selecting fields；
 - T3 workerd + D1：未登录 redirect、真实 D1 snapshot、account/consumer mutation、继承/覆盖、cross-tenant 不变、CSRF、subject injection、invalid interval、unapproved source、storage failure；
 - `npm run check` / `bash scripts/check.sh` / Wrangler dry-run；
-- 本地 renderer preview 仅用于视觉走查，不是认证证据。
+- 真实浏览器验证 Tab 与弹窗交互、窄屏布局、读写后刷新结果及错误反馈；记录构建产物大小和静态资源部署验证。示例预览仅用于视觉走查，不是认证证据。
 
 ## 8. 部署边界
 
