@@ -20,6 +20,7 @@ import {
   handleManagementRequest,
   MANAGEMENT_LOGOUT_PATH,
   MANAGEMENT_PATH,
+  MANAGEMENT_DATA_PATH,
   MANAGEMENT_SUBSCRIPTIONS_PATH,
   type ManagementEnv,
 } from "./manage";
@@ -102,7 +103,7 @@ export function createApp(
     return response ?? c.json({ error: "not_found" }, 404);
   });
 
-  for (const path of [MANAGEMENT_PATH, MANAGEMENT_SUBSCRIPTIONS_PATH, MANAGEMENT_LOGOUT_PATH]) {
+  for (const path of [MANAGEMENT_PATH, MANAGEMENT_DATA_PATH, MANAGEMENT_SUBSCRIPTIONS_PATH, MANAGEMENT_LOGOUT_PATH]) {
     app.all(path, async c => {
       const response = await handleManagementRequest(c.req.raw, c.env);
       return response ?? c.json({ error: "not_found" }, 404);

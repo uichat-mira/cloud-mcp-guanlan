@@ -1,0 +1,86 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { chromium } from "@playwright/test";
+import { createPreviewServer, previewSnapshot } from "../scripts/management-preview.mjs";
+import { once } from "node:events";
+
+test("real browser: independent tabs, client modal, keyboard, narrow screen, safe rendering and mutation feedback", async () => {
+  const server = createPreviewServer().listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const url = "http://127.0.0.1:" + server.address().port + "/manage";
+  let browser;
+  try {
+    browser = await chromium.launch(process.env.GUANLAN_BROWSER_CHANNEL ? {channel:process.env.GUANLAN_BROWSER_CHANNEL} : {});
+    const page = await browser.newPage({viewport:{width:390,height:844}});
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    page.on("console", message => { if (message.type() === "error" && /Content Security Policy/.test(message.text())) errors.push(message.text()); });
+    let navigations = 0;
+    page.on("framenavigated", frame => { if (frame === page.mainFrame()) navigations++; });
+    await page.goto(url + "?tab=subscriptions&utm_source=chatgpt.com");
+    await page.getByRole("button",{name:"编辑订阅"}).first().waitFor();
+    await page.evaluate(() => { window.__guanlanDocument = "original"; });
+    const firstUrl = page.url();
+    await page.getByRole("button",{name:"编辑订阅"}).first().click();
+    const dialog = page.getByRole("dialog");
+    await dialog.waitFor();
+    assert.equal(page.url(), firstUrl);
+    assert.equal(await dialog.getByRole("button",{name:"保存"}).first().isDisabled(), true);
+    assert.equal(await page.evaluate(() => window.__guanlanDocument), "original");
+    const box = await dialog.boundingBox();
+    assert.ok(box.x >= 0 && box.x+box.width <= 390 && box.y >= 0 && box.y+box.height <= 844);
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({state:"hidden"});
+    assert.equal(await page.getByRole("button",{name:"编辑订阅"}).first().evaluate(el=>el===document.activeElement),true);
+    await page.getByRole("button",{name:"关注点",exact:true}).click();
+    await page.getByRole("heading",{name:"关注点",exact:true}).waitFor();
+    assert.equal(await page.locator("article").count(),0);
+    await page.getByRole("button",{name:"发现来源",exact:true}).click();
+    await page.getByText("Cloudflare status Atom",{exact:true}).waitFor();
+    assert.equal(await page.getByText("Hacker News RSS (5 items)",{exact:true}).count(),0);
+    assert.equal(await page.evaluate(() => window.__guanlanDocument), "original");
+    await page.getByRole("button",{name:"我的新闻源",exact:true}).click();
+    await page.getByRole("button",{name:"采集详情"}).last().click();
+    await dialog.getByText("feed_http_503",{exact:true}).waitFor();
+    await dialog.getByRole("button",{name:"关闭",exact:true}).click();
+    await dialog.waitFor({state:"hidden"});
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
+
+    // Mock only the HTTP boundary for mutation UI; the real workerd/D1 suite proves backend behavior.
+    const data = structuredClone(previewSnapshot);
+    data.sources[0].label = '<img src=x onerror="alert(1)">';
+    let fail = true;
+    await page.route("**/manage/data", route => route.fulfill({json:data}));
+    await page.route("**/manage/subscriptions", async route => {
+      const payload = new URLSearchParams(route.request().postData());
+      assert.equal(payload.get("level"),"account");
+      assert.equal(payload.get("sourceId"),"preview-cf");
+      assert.equal(payload.has("accountId"),false);
+      if (fail) return route.fulfill({status:503,json:{error:"storage_failure",message:"写入失败"}});
+      data.sources[0].accountIntervalHours=6;
+      data.sources[0].effectiveIntervalHours=6;
+      return route.fulfill({json:{notice:"updated"}});
+    });
+    await page.reload();
+    await page.getByText(data.sources[0].label,{exact:true}).waitFor();
+    assert.equal(await page.locator('img[src=x]').count(),0);
+    await page.getByRole("button",{name:"编辑订阅"}).first().click();
+    await dialog.getByLabel("账户共享订阅偏好周期（小时）").fill("6");
+    await dialog.getByRole("button",{name:"保存",exact:true}).first().click();
+    await dialog.getByRole("alert").getByText("写入失败").waitFor();
+    fail=false;
+    await dialog.getByRole("button",{name:"保存",exact:true}).first().click();
+    await dialog.waitFor({state:"hidden"});
+    await page.getByText("订阅已保存。",{exact:true}).waitFor();
+    await page.getByText("账户 · 偏好 6 小时",{exact:false}).waitFor();
+    assert.deepEqual(errors,[]);
+    await page.setViewportSize({width:1280,height:800});
+    await page.getByRole("button",{name:"编辑订阅"}).first().click();
+    await dialog.waitFor();
+    const desktop = await dialog.boundingBox();
+    assert.ok(desktop.width<=520 && desktop.x>0);
+  } finally {
+    await browser?.close();
+    server.close();
+  }
+});

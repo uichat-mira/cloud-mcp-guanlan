@@ -116,28 +116,29 @@ test("real workerd/D1 management route reads only the authenticated account and 
     assert.equal(response.status, 200);
     assert.match(response.headers.get("cache-control"), /no-store/);
     const html = await response.text();
-    assert.match(html, /我的新闻源/);
-    assert.doesNotMatch(html, /<article class="source-card"/);
-    const discover = await mf.dispatchFetch(ORIGIN + "/manage?tab=discover", { headers: { cookie } });
-    assert.equal(discover.status, 200);
-    const catalog = await discover.text();
-    assert.match(catalog, /Cloudflare changelog RSS/);
-    assert.match(catalog, /采集正常/);
-    assert.match(catalog, /Hacker News RSS/);
-    assert.doesNotMatch(catalog, /feed_http_503|name="intervalHours"/);
-    const health = await mf.dispatchFetch(ORIGIN + "/manage?" + new URLSearchParams({ tab: "discover", dialog: "health", source: HN }), { headers: { cookie } });
-    assert.equal(health.status, 200);
-    assert.match(await health.text(), /feed_http_503/);
-    const interests = await mf.dispatchFetch(ORIGIN + "/manage?tab=interests", { headers: { cookie } });
-    assert.match(await interests.text(), />AI</);
+    assert.match(html, /management-root/);
+    assert.match(response.headers.get("content-security-policy"), /script-src 'self'/);
+    assert.doesNotMatch(html, /account-a|account-b|feed_http_503/);
+    const denied = await mf.dispatchFetch(ORIGIN + "/manage/data");
+    assert.equal(denied.status, 401);
+    assert.equal((await denied.json()).error, "management_session_required");
+    const data = await mf.dispatchFetch(ORIGIN + "/manage/data", { headers: { cookie } });
+    assert.equal(data.status, 200);
+    assert.match(data.headers.get("cache-control"), /no-store/);
+    const snapshot = await data.json();
+    assert.equal(snapshot.accountId, "account-a");
+    assert.equal(snapshot.consumerId, "account-a");
+    assert.equal(snapshot.sources.find(source => source.url === CF).lastStatus, "succeeded");
+    assert.equal(snapshot.sources.find(source => source.url === HN).lastError, "feed_http_503");
+    assert.equal(snapshot.sources.find(source => source.url === HN).effectiveOrigin, null);
+    assert.equal(snapshot.interests[0].value, "AI");
+    const other = await (await mf.dispatchFetch(ORIGIN + "/manage/data", {headers: {cookie: await sessionCookie("account-b")}})).json();
+    assert.equal(other.sources.find(source => source.url === HN).accountIntervalHours, 3);
+    assert.equal(other.interests.length, 0);
     for (const query of ["tab=account&tab=discover", "tab=unknown", "tab=discover&accountId=account-b", "tab=account&dialog=health&source=x"]) {
       assert.equal((await mf.dispatchFetch(ORIGIN + "/manage?" + query, { headers: { cookie } })).status, 400);
     }
-    assert.equal((await mf.dispatchFetch(ORIGIN + "/manage?" + new URLSearchParams({ tab: "discover", dialog: "health", source: "https://unknown.example/feed" }), { headers: { cookie } })).status, 404);
-    assert.equal(html.includes("account-b"), false);
-    assert.equal(html.includes('name="accountId"'), false);
-    assert.equal(html.includes('name="consumerId"'), false);
-
+    assert.equal((await mf.dispatchFetch(ORIGIN + "/manage/data?accountId=account-b", { headers: { cookie } })).status, 400);
     assert.equal((await rows(db,
       "SELECT COUNT(*) AS n FROM guanlan_account_subscriptions WHERE account_id='account-a'"))[0].n, 0);
   });
@@ -150,8 +151,8 @@ test("real workerd/D1 management writes reuse GLN-011 account/consumer mutation 
 
     let response = await post(mf, cookie,
       new URLSearchParams({ level: "account", op: "upsert", sourceId: "src-cf", intervalHours: "4" }).toString());
-    assert.equal(response.status, 303);
-    assert.equal(response.headers.get("location"), "/manage?notice=updated");
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { notice: "updated" });
     assert.deepEqual(await rows(db,
       "SELECT account_id,source_id,interval_hours FROM guanlan_account_subscriptions WHERE account_id=?",
       "account-a"), [{ account_id: "account-a", source_id: "src-cf", interval_hours: 4 }]);
@@ -161,26 +162,23 @@ test("real workerd/D1 management writes reuse GLN-011 account/consumer mutation 
 
     response = await post(mf, cookie,
       new URLSearchParams({ level: "consumer", op: "upsert", sourceId: "src-cf", intervalHours: "8" }).toString());
-    assert.equal(response.status, 303);
+    assert.equal(response.status, 200);
     assert.deepEqual(await rows(db,
       "SELECT account_id,consumer_id,source_id,interval_hours FROM guanlan_consumer_subscriptions WHERE account_id=?",
       "account-a"), [{ account_id: "account-a", consumer_id: "account-a", source_id: "src-cf", interval_hours: 8 }]);
 
-    const page = await mf.dispatchFetch(ORIGIN + "/manage", { headers: { cookie } });
-    const html = await page.text();
-    assert.match(html, /账户与消费者 · 偏好 8 小时/);
-    assert.doesNotMatch(html, /name="intervalHours"/);
-    const edit = await mf.dispatchFetch(ORIGIN + "/manage?" + new URLSearchParams({ tab: "subscriptions", dialog: "subscription", source: CF }), { headers: { cookie } });
-    assert.equal(edit.status, 200);
-    const modal = await edit.text();
-    assert.match(modal, /<dialog open/);
-    assert.match(modal, /4 小时/);
-    assert.match(modal, /8 小时/);
+    const page = await mf.dispatchFetch(ORIGIN + "/manage/data", { headers: { cookie } });
+    const snapshot = await page.json();
+    const source = snapshot.sources.find(source => source.url === CF);
+    assert.equal(source.effectiveOrigin, "both");
+    assert.equal(source.accountIntervalHours, 4);
+    assert.equal(source.consumerIntervalHours, 8);
+    assert.equal(source.effectiveIntervalHours, 8);
 
     response = await post(mf, cookie,
       new URLSearchParams({ level: "consumer", op: "remove", sourceId: "src-cf" }).toString());
-    assert.equal(response.status, 303);
-    assert.equal(response.headers.get("location"), "/manage?notice=removed");
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { notice: "removed" });
     assert.equal((await rows(db,
       "SELECT COUNT(*) AS n FROM guanlan_consumer_subscriptions WHERE account_id='account-a'"))[0].n, 0);
     assert.equal((await rows(db,
@@ -227,10 +225,10 @@ test("management storage failure is explicit instead of rendering an empty confi
     const cookie = await sessionCookie();
     await db.prepare("DROP TABLE guanlan_account_subscriptions").run();
 
-    const response = await mf.dispatchFetch(ORIGIN + "/manage", { headers: { cookie } });
+    const response = await mf.dispatchFetch(ORIGIN + "/manage/data", { headers: { cookie } });
     assert.equal(response.status, 503);
     const html = await response.text();
-    assert.match(html, /暂时无法读取配置/);
+    assert.match(html, /无法从 D1 得到可信的配置视图/);
     assert.match(html, /management_storage_unavailable/);
     assert.doesNotMatch(html, /暂无关注点/);
   });
@@ -245,11 +243,23 @@ test("management refuses to hide an effective subscription outside the approved 
       "account-a", "legacy", 1, stamp);
     const cookie = await sessionCookie();
 
-    const response = await mf.dispatchFetch(ORIGIN + "/manage", { headers: { cookie } });
+    const response = await mf.dispatchFetch(ORIGIN + "/manage/data", { headers: { cookie } });
     assert.equal(response.status, 503);
     const html = await response.text();
-    assert.match(html, /暂时无法读取配置/);
+    assert.match(html, /无法从 D1 得到可信的配置视图/);
     assert.match(html, /management_storage_unavailable/);
     assert.doesNotMatch(html, /我的新闻源/);
+  });
+});
+
+test("management logout preserves origin checks and clears the session cookie", async () => {
+  await withWorker(async ({ mf }) => {
+    const cookie = await sessionCookie();
+    const denied = await mf.dispatchFetch(ORIGIN + "/manage/logout", {method:"POST",headers:{cookie,origin:"https://evil.example"}});
+    assert.equal(denied.status,403);
+    const result = await mf.dispatchFetch(ORIGIN + "/manage/logout", {method:"POST",headers:{cookie,origin:ORIGIN}});
+    assert.equal(result.status,200);
+    assert.deepEqual(await result.json(),{ok:true});
+    assert.match(result.headers.get("set-cookie"), /Max-Age=0/i);
   });
 });

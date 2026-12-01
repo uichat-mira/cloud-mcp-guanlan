@@ -13,9 +13,10 @@
 
 V1 页面路径：
 
-- `GET /manage`：账户/当前 consumer 的有效配置与来源健康。
-- `POST /manage/subscriptions`：账户级或当前 consumer 级来源订阅 upsert/remove。
-- `POST /manage/logout`：清除当前浏览器的 Guanlan 管理会话。
+- `GET /manage`：经管理会话校验的 React 应用入口，不嵌入用户配置。
+- `GET /manage/data`：同源、经管理会话校验的 JSON snapshot，读取账户/当前 consumer 的有效配置与来源健康；不接受查询参数。
+- `POST /manage/subscriptions`：账户级或当前 consumer 级来源订阅 upsert/remove；成功返回 JSON notice，前端重读 snapshot。
+- `POST /manage/logout`：清除当前浏览器的 Guanlan 管理会话，返回 JSON；浏览器随后返回首页。
 
 ## 2. 身份与管理会话
 
@@ -112,21 +113,23 @@ GLN-015 首期 `consumerId = sub`。V1 不引入命名 consumer 的管理状态�
 
 目标技术栈及交互规范以 [产品设计 §1.2](../product-design.md#12-web-管理前端技术决议2026-12-01维护者确认) 为准。
 
-当前 PR 的手写 HTML SSR、query 跳转弹窗、无 JavaScript 核心功能与 PRG 是迁移前实现，不再是目标架构约束。迁移保留现有身份、授权、读取及 mutation 领域合同；前端通过同源接口提交并重新读取可信结果。接口、静态资源及 CSP 的具体调整须在实现后同步本文，并以测试证明权限隔离与错误行为不退化。禁止将账户/消费者身份选择字段或服务端秘密交给浏览器。
+管理应用位于 `src/web/`，Vite 构建产物位于 `dist/web/guanlan-assets/`，Workers 静态资源配置仅发布构建产物；应用入口 `/manage` 和所有管理数据/写入仍由 Worker 验证会话。静态资源不包含用户数据、凭据或服务端业务逻辑。前端通过同源 fetch 调用管理 API，不用路由跳转模拟弹窗；成功写入后重新读取可信 snapshot，读取失败则显示明确错误。旧 SSR 表单、PRG 与 query 弹窗路由已经移除。
 
 - “尚未开放”能力必须明确标注，不得提供伪可用操作；
 - 明确偏好周期与实际平台采集周期的区别；移动端保留退出入口；
-- 动态文本安全渲染，私人管理数据保持 no-store，CSP 最小授权；
+- 动态文本安全渲染，私人管理数据保持 no-store，CSP 仅允许同源 script/connect/img/style（沿用 inline 样式权限以支持品牌样式及 Radix）；
 - 不因框架迁移修改 MCP 或 D1 业务语义。
 
 ## 7. 验证
 
 本卡应留下：
 
-- T1/T2：session 签发/篡改/过期/app drift、OAuth token 不持久化、HTML escaping、表单不含 identity selecting fields；
+- T1/T2：session 签发/篡改/过期/app drift、OAuth token 不持久化、管理壳不嵌入私人数据、API 不含 identity selecting fields；
 - T3 workerd + D1：未登录 redirect、真实 D1 snapshot、account/consumer mutation、继承/覆盖、cross-tenant 不变、CSRF、subject injection、invalid interval、unapproved source、storage failure；
 - `npm run check` / `bash scripts/check.sh` / Wrangler dry-run；
-- 真实浏览器验证 Tab 与弹窗交互、窄屏布局、读写后刷新结果及错误反馈；记录构建产物大小和静态资源部署验证。示例预览仅用于视觉走查，不是认证证据。
+- 真实浏览器：`npm run build && npx playwright install chromium && npm run test:browser`（本机已有 Chrome 时可用 `GUANLAN_BROWSER_CHANNEL=chrome npm run test:browser`）。使用只读示例预览服务验证实际 React 构建、窄屏和桌面布局、Tab/弹窗不重新加载、键盘及焦点恢复；HTTP mock 仅用于浏览器写入反馈与不可信文本测试，实际 D1 写入与隔离由 workerd 测试负责。
+- 本地视觉预览：`npm run build && npm run preview:management`，默认仅监听 127.0.0.1:18736，无认证凭据、无真实数据库、拒绝写入。不是正式认证/生产证据。
+- 构建测量：本轮 JS 273.62 kB（gzip 86.78 kB），CSS 7.64 kB（gzip 2.17 kB）；Wrangler dry-run 验证静态资源目录，正式环境尚未部署。
 
 ## 8. 部署边界
 

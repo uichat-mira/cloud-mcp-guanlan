@@ -3,6 +3,7 @@ import type { GuanlanPrincipal } from "../mcp/auth";
 import { subjectFromPrincipal } from "../subscriptions";
 
 export const MANAGEMENT_PATH = "/manage";
+export const MANAGEMENT_DATA_PATH = "/manage/data";
 export const MANAGEMENT_SUBSCRIPTIONS_PATH = "/manage/subscriptions";
 export const MANAGEMENT_LOGOUT_PATH = "/manage/logout";
 export const MANAGEMENT_SESSION_COOKIE = "__Host-guanlan_manage";

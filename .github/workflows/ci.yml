@@ -20,6 +20,10 @@ jobs:
       - name: Verify docs or real runtime checks
         shell: bash
         run: bash scripts/check.sh
+      - name: Install browser for management UI verification
+        run: npx playwright install --with-deps chromium
+      - name: Verify management browser behavior
+        run: npm run test:browser
 
   branch-policy:
     name: Branch Policy
