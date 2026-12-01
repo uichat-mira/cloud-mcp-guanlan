@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { ManagementSource } from "../manage/service";
 import type { SubscriptionMutation } from "./api";
 
@@ -40,13 +40,30 @@ function time(value: string | null) {
   return new Date(value).toLocaleString("zh-CN");
 }
 
+function collectionError(code: string | null) {
+  if (!code) return "—";
+  if (/^feed_http_[0-9]{3}$/.test(code)) return "上游返回 HTTP " + code.slice(-3);
+  const messages: Record<string, string> = {
+    feed_too_large: "响应超过采集大小上限",
+    fetch_timeout: "连接或读取超时",
+    empty_body: "上游响应为空",
+    empty_feed: "未解析出可入库新闻",
+    unsupported_redirect: "上游重定向未获准",
+    fetch_or_parse_error: "抓取或解析失败",
+    source_not_approved: "来源未获批准",
+    invalid_source: "来源无效",
+  };
+  return messages[code] ?? "采集失败";
+}
+
 export function HealthDetails({ source }: { source: ManagementSource }) {
-  const fields = [
+  const fields: [string, ReactNode][] = [
     ["最近采集检查", time(source.lastCheckedAt)],
     ["下次计划采集", time(source.dueAt)],
     ["平台采集周期", source.schedulerIntervalHours === null ? "—" : source.schedulerIntervalHours + " 小时"],
+    ["近 24 小时入库", source.newsIngested24h == null ? "—" : source.newsIngested24h + " 条"],
     ["重试次数", source.retryCount ?? "—"],
-    ["最近错误", source.lastError ?? "—"],
+    ["最近错误", source.lastError ? <>{collectionError(source.lastError)} <small>({source.lastError})</small></> : "—"],
   ];
   return <><p className="modal-description"><SourceStatus source={source}/> · 平台实际采集状态</p>
     <div className="source-meta">{fields.map(([label, value]) => <div className="meta" key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>

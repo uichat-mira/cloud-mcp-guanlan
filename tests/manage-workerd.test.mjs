@@ -65,6 +65,14 @@ async function seed(db) {
     "INSERT INTO poc_sources(id,url,interval_hours,due_at) VALUES(?,?,?,?)",
     "legacy", LEGACY, 1, stamp);
 
+  for (const [url, sourceId, ageHours] of [
+    ["https://example.com/recent", "src-cf", 1],
+    ["https://example.com/old", "src-cf", 48],
+    ["https://example.com/other", "legacy", 1],
+  ]) {
+    await insert(db, "INSERT INTO poc_news(url,source_id,title,ingested_at) VALUES(?,?,?,?)",
+      url, sourceId, "test news", new Date(Date.now() - ageHours * 3600000).toISOString());
+  }
   for (const account of ["account-a", "account-b"]) {
     await insert(db, "INSERT INTO guanlan_accounts(account_id,created_at) VALUES(?,?)", account, stamp);
     await insert(db, "INSERT INTO guanlan_consumers(account_id,consumer_id,created_at) VALUES(?,?,?)",
@@ -130,6 +138,10 @@ test("real workerd/D1 management route reads only the authenticated account and 
     assert.equal(snapshot.consumerId, "account-a");
     assert.equal(snapshot.sources.find(source => source.url === CF).lastStatus, "succeeded");
     assert.equal(snapshot.sources.find(source => source.url === HN).lastError, "feed_http_503");
+    assert.equal(snapshot.sources.find(source => source.url === CF).newsIngested24h, 1);
+    assert.equal(snapshot.sources.find(source => source.url === HN).newsIngested24h, 0);
+    assert.equal(snapshot.sources.find(source => !source.registered).newsIngested24h, null);
+    assert.equal(snapshot.sources.some(source => source.url === LEGACY), false);
     assert.equal(snapshot.sources.find(source => source.url === HN).effectiveOrigin, null);
     assert.equal(snapshot.interests[0].value, "AI");
     const other = await (await mf.dispatchFetch(ORIGIN + "/manage/data", {headers: {cookie: await sessionCookie("account-b")}})).json();
