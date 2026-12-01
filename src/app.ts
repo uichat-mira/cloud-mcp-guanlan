@@ -1,4 +1,7 @@
 import { Hono } from "hono";
+import { handleOwnerRequest,ownerPaths } from "./owner/routes";
+import { clearOwnerSession } from "./owner/credentials";
+import { currentSecret } from "./owner/secret";
 import {
   guanlanBrandAsset,
   renderGuanlanBrandPage,
@@ -90,7 +93,7 @@ export function createApp(
     return response ?? c.json({ error: "not_found" }, 404);
   });
   app.all(APPLICATION_VERIFY_PATH, async c => {
-    const response = await handleApplicationRequest(c.req.raw, c.env);
+    const response = await handleApplicationRequest(c.req.raw, c.env, async appId => (await currentSecret(c.env.DB,appId))?.digest ?? c.env.GUANLAN_APP_SECRET_SHA256!);
     return response ?? c.json({ error: "not_found" }, 404);
   });
 
@@ -100,8 +103,13 @@ export function createApp(
   });
   app.all(APPLICATION_OAUTH_CALLBACK_PATH, async c => {
     const response = await handleApplicationOAuthRequest(c.req.raw, c.env);
+    if(response?.ok && response.headers.get("set-cookie")?.includes("__Host-guanlan_manage=")) {
+      await clearOwnerSession(c.req.raw,c.env.DB,response.headers);
+    }
     return response ?? c.json({ error: "not_found" }, 404);
   });
+
+  for (const path of ownerPaths) app.all(path, c => handleOwnerRequest(c.req.raw,c.env));
 
   for (const path of [MANAGEMENT_PATH, MANAGEMENT_DATA_PATH, MANAGEMENT_SUBSCRIPTIONS_PATH, MANAGEMENT_LOGOUT_PATH]) {
     app.all(path, async c => {

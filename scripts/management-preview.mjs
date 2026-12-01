@@ -38,10 +38,13 @@ export function createPreviewServer() {
     if (path === "/manage") {
       res.setHeader("Content-Type", "text/html; charset=utf-8"); res.end(renderManagementPage()); return;
     }
+    if (path === "/owner/application") {
+      res.setHeader("Content-Type","application/json");res.end(JSON.stringify({name:"观澜 Guanlan",appId:"guanlan.tomz.io",origin:"https://guanlan.tomz.io",secret:{kind:"bootstrap",version:0,rotatedAt:null}}));return;
+    }
     if (path === "/manage/data") {
       res.setHeader("Content-Type", "application/json; charset=utf-8");
       res.setHeader("X-Guanlan-Preview", "readonly");
-      res.end(JSON.stringify(previewSnapshot)); return;
+      res.end(JSON.stringify({...previewSnapshot,role:"owner"})); return;
     }
     if (path === "/") {
       res.setHeader("Content-Type", "text/html; charset=utf-8");

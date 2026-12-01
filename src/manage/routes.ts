@@ -1,3 +1,4 @@
+import { readOwnerSession,clearOwnerSession,type OwnerEnv } from "../owner/credentials";
 import { renderGuanlanResultPage } from "../brand";
 import { resolveApplicationInstance } from "../application/instance";
 import {
@@ -19,9 +20,7 @@ import {
   type ManagementSessionEnv,
 } from "./session";
 
-export type ManagementEnv = ManagementSessionEnv & {
-  DB: D1Database;
-};
+export type ManagementEnv = ManagementSessionEnv & OwnerEnv;
 
 const allowedPaths = new Set([
   MANAGEMENT_PATH,
@@ -112,7 +111,13 @@ export async function handleManagementRequest(
   const failure = (status:number,title:string,message:string,detail:string,actionHref:"/"|"/auth/start"|"/manage",actionLabel:string,headers=securityHeaders()) =>
     api ? jsonResponse({error:detail,message},status,headers) : errorPage(status,title,message,detail,actionHref,actionLabel,headers);
 
-  const session=await requireSession(request,env);
+  let owner;
+  try {owner=await readOwnerSession(request,env.DB,instance.appId);}catch{return failure(503,"暂不可用","无法读取实例身份。","owner_storage_unavailable","/","返回观澜");}
+  if(owner?.must_change){
+    if(url.pathname===MANAGEMENT_PATH&&request.method==="GET")return new Response(null,{status:302,headers:{location:"/owner/login","cache-control":"no-store"}});
+    return failure(403,"必须修改密码","首次登录需要先修改密码。","owner_password_change_required","/","返回观澜");
+  }
+  const session=owner?{ok:true as const,principal:{accountId:owner.account_id,consumerId:owner.account_id,scopes:["guanlan.manage"],issuer:"guanlan:local-owner",audience:instance.clientId,expiresAt:Math.floor(Date.now()/1000)+900},authorities:["account","consumer"] as const}:await requireSession(request,env);
   if(!session.ok){
     if(session.failure==="not_configured"){
       return failure(503,"管理界面未配置","观澜尚未配置 Web 管理会话密钥。","management_session_not_configured","/","返回观澜");
@@ -134,7 +139,7 @@ export async function handleManagementRequest(
     }
     if (url.search !== "") return failure(400,"参数无效","管理数据接口不接受参数。","unexpected_parameter","/manage","返回管理");
     try {
-      return jsonResponse(await readManagementSnapshot(env.DB,session.principal));
+      return jsonResponse({...await readManagementSnapshot(env.DB,session.principal),...(owner?{role:"owner"}:{})});
     } catch(error) {
       if(error instanceof ManagementReadError&&error.code==="subject_unavailable"){
         return failure(409,"观澜空间尚未准备好","当前 Mira ID 主体还没有可用的观澜账户/消费者空间。",error.message,"/","返回观澜");
@@ -153,6 +158,7 @@ export async function handleManagementRequest(
       return failure(403,"请求被拒绝","退出请求不是从观澜同源页面发起。","origin_rejected","/manage","返回管理");
     }
     const headers=securityHeaders("text/plain; charset=utf-8");
+    if(owner)await clearOwnerSession(request,env.DB,headers);
     clearManagementSessionCookie(headers);
     return jsonResponse({ok:true},200,headers);
   }

@@ -114,3 +114,15 @@ manifest 只保存这些 tool name 的引用与可选治理提示；输入/输�
 - 真实 Cloud Auth dev + real workerd/D1 的隔离纵切，记录精确 SHA。
 
 生产发布、生产密钥、生产账号、生产 Cron 与 Cloudflare 容量结论不由本合同自动授权。
+
+
+## 后续实例 Owner 扩展（2026-12-01）
+
+产品边界见 [产品设计 §1.3](../product-design.md)。本地 Owner 不参与 Mira ID token 签发，也不能冒充 Mira ID 用户。
+
+- 新增独立迁移 `0006_owner_management.sql`，正式环境发布前必须应用并验证；未应用迁移时登记验证 fail closed，不允许回退旧摘要掩盖错误。
+- 部署需提供独立高熵 `GUANLAN_OWNER_INITIAL_PASSWORD`，至少 12 字符；仅用于首次初始化，首次登录必须改密。Owner 凭据为加盐 PBKDF2 摘要，独立 HttpOnly / Secure / SameSite cookie，D1 中仅保存会话 token 摘要，15 分钟有效期，改密撤销旧版本会话。
+- Owner 独立账户 ID 使用保留命名空间 `local-owner:`；Mira ID 管理会话及 MCP 凭据不接受该命名空间。业务读写继续使用 GLN-006/011。
+- `GET /owner/application` 仅返回实例标识、Origin 和 Secret 状态；`POST /owner/application/rotate` 需要 Owner 会话、同源请求、当前密码与预期 Secret 版本。初始摘要不可恢复；新值使用随机 256-bit secret，单次响应显示，D1 保存单向摘要。
+- 登记验证在首次轮换前使用既有部署摘要，之后仅使用当前 D1 摘要。不得记录或回显明文，亦不改变 manifest、APP_ID、MCP 协议或 Mira ID ownership。
+- 本地视觉预览使用示例 Owner 身份及只读接口，绝不是正式登录凭据。需真实 Cloudflare CPU/配额、初始化、迁移及真实 Mira ID 登记验证后方可发布。

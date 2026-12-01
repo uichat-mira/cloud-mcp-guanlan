@@ -89,3 +89,29 @@ test("real browser: independent tabs, client modal, keyboard, narrow screen, saf
     server.close();
   }
 });
+
+
+test("Owner application information uses an independent tab, detail view and real dialog; ordinary users have no entry", async () => {
+  const server = createPreviewServer().listen(0,"127.0.0.1");
+  await once(server,"listening");
+  let browser;
+  try {
+    browser=await chromium.launch(process.env.GUANLAN_BROWSER_CHANNEL ? {channel:process.env.GUANLAN_BROWSER_CHANNEL} : {});
+    const page=await browser.newPage({viewport:{width:390,height:844}});
+    const url="http://127.0.0.1:"+server.address().port+"/manage";
+    await page.goto(url);
+    await page.getByRole("button",{name:"应用管理",exact:true}).click();
+    await page.getByRole("button",{name:/观澜 Guanlan.*管理/}).click();
+    await page.getByText("guanlan.tomz.io",{exact:true}).waitFor();
+    await page.getByRole("button",{name:"轮换 AppSecret",exact:true}).click();
+    await page.getByRole("dialog").waitFor();
+    assert.equal(await page.getByRole("button",{name:"确认轮换"}).isDisabled(),true);
+    assert.equal(new URL(page.url()).searchParams.get("tab"),"applications");
+    await page.keyboard.press("Escape");
+    await page.getByRole("dialog").waitFor({state:"hidden"});
+    await page.route("**/manage/data",route=>route.fulfill({json:previewSnapshot}));
+    await page.reload();
+    await page.getByRole("button",{name:"我的新闻源",exact:true}).waitFor();
+    assert.equal(await page.getByRole("button",{name:"应用管理",exact:true}).count(),0);
+  } finally {await browser?.close();server.close();}
+});

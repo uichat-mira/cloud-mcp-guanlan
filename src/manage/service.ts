@@ -27,6 +27,7 @@ export type ManagementSource = {
 };
 
 export type ManagementSnapshot = {
+  readonly role?: "owner";
   readonly accountId: string;
   readonly consumerId: string;
   readonly sources: readonly ManagementSource[];

@@ -32,3 +32,10 @@ export const changeSubscription = (mutation: SubscriptionMutation) => {
   return request<{ notice: "updated" | "unchanged" | "removed" }>("/manage/subscriptions", body);
 };
 export const logout = () => request<{ ok: true }>("/manage/logout", new URLSearchParams());
+
+export type ApplicationInfo = {name:string;appId:string;origin:string;secret:{kind:"bootstrap"|"rotated";version:number;rotatedAt:string|null}};
+export const readApplication = () => request<ApplicationInfo>("/owner/application");
+export const rotateAppSecret = (password:string,version:number) => request<{secret:string;state:ApplicationInfo["secret"]}>("/owner/application/rotate",new URLSearchParams({password,version:String(version)}));
+export const readOwnerStatus = () => request<{mustChange:boolean}>("/owner/session");
+export const loginOwner = (login:string,password:string) => request<{mustChange:boolean}>("/owner/login",new URLSearchParams({login,password}));
+export const changePassword = (password:string,newPassword:string) => request<{ok:true}>("/owner/password",new URLSearchParams({password,newPassword}));

@@ -1,0 +1,77 @@
+import { useEffect,useState,type FormEvent } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { changePassword,loginOwner,readOwnerStatus,readApplication,rotateAppSecret,ManagementApiError,type ApplicationInfo } from "./api";
+
+const message=(e:unknown)=>e instanceof Error?e.message:"操作失败，请重试。";
+
+function PasswordFields({current,setCurrent,next,setNext,disabled}:{
+  current:string;setCurrent:(v:string)=>void;next:string;setNext:(v:string)=>void;disabled:boolean
+}){
+  return <><label className="field">当前密码<input type="password" autoComplete="current-password" required value={current} disabled={disabled} onChange={e=>setCurrent(e.target.value)}/></label>
+  <label className="field">新密码<input type="password" autoComplete="new-password" required minLength={12} maxLength={200} value={next} disabled={disabled} onChange={e=>setNext(e.target.value)}/></label></>;
+}
+
+export function OwnerLogin(){
+  const [mode,setMode]=useState<"login"|"change">("login"),[login,setLogin]=useState("admin"),[password,setPassword]=useState(""),[next,setNext]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+  useEffect(()=>{void readOwnerStatus().then(r=>{if(r.data.mustChange)setMode("change");else window.location.replace("/manage");}).catch(e=>{if(!(e instanceof ManagementApiError&&e.status===403))setError(message(e));});},[]);
+  async function submit(event:FormEvent){
+    event.preventDefault();if(busy)return;setBusy(true);setError("");
+    try{
+      if(mode==="change"){await changePassword(password,next);window.location.replace("/manage");}
+      else {const r=await loginOwner(login,password);if(r.data.mustChange){setMode("change");setPassword("");}else window.location.replace("/manage");}
+    }catch(e){setError(message(e));}finally{setBusy(false);setPassword("");setNext("");}
+  }
+  return <main className="manage-shell"><header className="manage-top"><a className="manage-brand" href="/"><img src="/favicon.svg" alt=""/><span>观澜</span></a><a href="/auth/start">Mira ID 登录</a></header>
+    <div className="owner-login"><h2>{mode==="login"?"Owner 登录":"设置新密码"}</h2>
+      {mode==="change"&&<p className="effective">首次登录必须修改初始密码。</p>}
+      <form className="owner-form" onSubmit={e=>void submit(e)}>
+        {mode==="login"?<><label className="field">账号<input value={login} autoComplete="username" required onChange={e=>setLogin(e.target.value)} disabled={busy}/></label>
+          <label className="field">密码<input type="password" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)} disabled={busy}/></label></>:
+          <PasswordFields current={password} setCurrent={setPassword} next={next} setNext={setNext} disabled={busy}/>}
+        {error&&<p role="alert" className="notice">{error}</p>}<button className="primary" disabled={busy}>{mode==="login"?"登录":"保存密码"}</button>
+      </form>
+    </div></main>;
+}
+
+export function Applications({preview}:{preview:boolean}){
+  const [info,setInfo]=useState<ApplicationInfo|null>(null),[error,setError]=useState(""),[detail,setDetail]=useState(false),[dialog,setDialog]=useState<"rotate"|"password"|null>(null);
+  const [password,setPassword]=useState(""),[next,setNext]=useState(""),[revealed,setRevealed]=useState(""),[busy,setBusy]=useState(false),[copied,setCopied]=useState(false);
+  useEffect(()=>{let active=true;void readApplication().then(r=>{if(active)setInfo(r.data);}).catch(e=>{if(active)setError(message(e));});return()=>{active=false;};},[]);
+  useEffect(()=>{const clear=()=>{setRevealed("");setPassword("");setNext("");};window.addEventListener("pagehide",clear);return()=>window.removeEventListener("pagehide",clear);},[]);
+  function close(){if(busy)return;setDialog(null);setPassword("");setNext("");setRevealed("");setCopied(false);setError("");}
+  function open(which:"rotate"|"password"){setError("");setPassword("");setNext("");setRevealed("");setCopied(false);setDialog(which);}
+  async function copy(value:string){try{await navigator.clipboard.writeText(value);setCopied(true);}catch{setError("无法复制，请手动选择文本。");}}
+  async function submit(e:FormEvent){
+    e.preventDefault();if(preview||busy||!info)return;setBusy(true);setError("");
+    try{
+      if(dialog==="password"){await changePassword(password,next);setDialog(null);}
+      else{const r=await rotateAppSecret(password,info.secret.version);setInfo({...info,secret:r.data.state});setRevealed(r.data.secret);}
+    }catch(e){setError(message(e));}finally{setBusy(false);setPassword("");setNext("");}
+  }
+  if(!info)return <p role={error?"alert":"status"}>{error||"正在读取实例…"}</p>;
+  return <div className="application-view">
+    {!detail?<><button className="instance-row" onClick={()=>setDetail(true)}><img src="/favicon.svg" alt=""/><span><strong>{info.name}</strong><small>{info.origin}</small></span><span className="instance-arrow">管理 ›</span></button>
+      <button className="text-action owner-password" onClick={()=>open("password")}>修改 Owner 密码</button></>:
+      <><button className="text-action back-action" onClick={()=>{setDetail(false);setCopied(false);}}>‹ 应用管理</button>
+        <div className="settings-list">
+          <div className="setting"><div><strong>{info.name}</strong><p>{info.origin}</p></div></div>
+          <div className="setting"><div><strong>APP ID</strong><p><code>{info.appId}</code></p></div><button className="text-action" onClick={()=>void copy(info.appId)}>{copied?"已复制":"复制"}</button></div>
+          <div className="setting"><div><strong>AppSecret</strong><p>{info.secret.kind==="bootstrap"?"初始凭据有效，原明文不可恢复。":"已轮换，仅生成时显示明文。"}</p>{info.secret.rotatedAt&&<p>{new Date(info.secret.rotatedAt).toLocaleString("zh-CN")}</p>}</div><span className="badge good">当前有效</span></div>
+        </div>
+        <button className="primary" onClick={()=>open("rotate")}>轮换 AppSecret</button></>}
+    <Dialog.Root open={dialog!==null} onOpenChange={v=>{if(!v)close();}}>
+      {dialog&&<Dialog.Portal><Dialog.Overlay className="modal-backdrop"/><Dialog.Content className="management-modal" onEscapeKeyDown={e=>{if(busy)e.preventDefault();}} onInteractOutside={e=>{if(busy)e.preventDefault();}}>
+      <header className="modal-header"><div><Dialog.Title>{dialog==="password"?"修改 Owner 密码":revealed?"新的 AppSecret":"轮换 AppSecret"}</Dialog.Title><Dialog.Description>{dialog==="password"?"旧会话将失效。":revealed?"明文仅本次显示，请妥善保存。":"旧 AppSecret 将立即失效，既有 Mira ID 授权不受影响。"}</Dialog.Description></div><Dialog.Close className="modal-close" aria-label="关闭弹窗" disabled={busy}>×</Dialog.Close></header>
+      <div className="modal-body">
+        {revealed?<><code className="secret-value">{revealed}</code><button className="primary" onClick={()=>void copy(revealed)}>{copied?"已复制":"复制 AppSecret"}</button></>:
+        <form className="owner-form" onSubmit={e=>void submit(e)}>
+          {dialog==="password"?<PasswordFields current={password} setCurrent={setPassword} next={next} setNext={setNext} disabled={busy||preview}/>:<label className="field">Owner 密码<input type="password" autoComplete="current-password" required value={password} disabled={busy||preview} onChange={e=>setPassword(e.target.value)}/></label>}
+          {preview&&<p className="effective">视觉预览，不能执行实际操作。</p>}
+          {error&&<p role="alert" className="notice">{error}</p>}
+          <button className="primary" disabled={busy||preview}>{dialog==="password"?"保存密码":"确认轮换"}</button>
+        </form>}
+      </div><footer className="modal-footer"><Dialog.Close className="ghost-btn" disabled={busy}>关闭</Dialog.Close></footer>
+      </Dialog.Content></Dialog.Portal>}
+    </Dialog.Root>
+  </div>;
+}
