@@ -41,7 +41,7 @@
 
 Cloudflare Workers + D1 仍是当前首选运行形态，但**是否长期留在 Cloudflare 由上线后的真实运行数据决定**。GLN-003 已做过隔离 Canary 与 CPU 剖析；这不等于生产容量承诺，也不应阻塞观澜先完成产品化与 Mira ID 纵切。
 
-仓库默认配置 `wrangler.jsonc` 目前仍是不可生产部署的占位配置；生产 D1、密钥、Cron 和环境晋级必须走独立部署纪律，不能从功能分支直接冒充生产。启用 Guanlan Web 管理面还需要独立高熵 `GUANLAN_WEB_SESSION_SECRET`；它只用于签名短时 HttpOnly 管理会话，不得提交到仓库、日志或前端。
+按 [仓库环境约定](AGENTS.md#branches-and-delivery)，Mac 本地运行 Wrangler/workerd + 本地持久化 D1，云端只保留唯一 prod 实例；不建设独立云 dev/test。仓库默认配置 `wrangler.jsonc` 仅供本地运行和 dry-run，不得直接生产部署；生产 D1、密钥、Cron 和环境晋级必须走独立部署纪律，不能从功能分支直接冒充生产。启用 Guanlan Web 管理面还需要独立高熵 `GUANLAN_WEB_SESSION_SECRET`；它只用于签名短时 HttpOnly 管理会话，不得提交到仓库、日志或前端。
 
 ## 工程状态
 

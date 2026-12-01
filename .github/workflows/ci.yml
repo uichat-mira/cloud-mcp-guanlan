@@ -3,7 +3,7 @@ name: Guanlan CI
 on:
   pull_request:
   push:
-    branches: [dev, test, prod]
+    branches: [dev, prod]
 
 permissions:
   contents: read
@@ -21,7 +21,7 @@ jobs:
         shell: bash
         run: bash scripts/check.sh
       - name: Install browser for management UI verification
-        run: npx playwright install --with-deps chromium
+        run: ./node_modules/.bin/playwright install --with-deps chromium
       - name: Verify management browser behavior
         run: npm run test:browser
 
@@ -41,7 +41,7 @@ jobs:
           set -euo pipefail
           test "$HEAD_REPO" = "$BASE_REPO" || { echo "Cross-repository PRs require a separate reviewed exception." >&2; exit 1; }
           case "${HEAD_BRANCH}:${BASE_BRANCH}" in
-            feat/*:dev|feature/*:dev|fix/*:dev|hotfix/*:dev|refactor/*:dev|perf/*:dev|docs/*:dev|test/*:dev|chore/*:dev|dev:test|test:prod|hotfix/*:test|hotfix/*:prod)
+            feat/*:dev|feature/*:dev|fix/*:dev|hotfix/*:dev|refactor/*:dev|perf/*:dev|docs/*:dev|test/*:dev|chore/*:dev|dev:prod|hotfix/*:prod)
               echo "Allowed promotion: ${HEAD_BRANCH} -> ${BASE_BRANCH}" ;;
             *)
               echo "Forbidden promotion: ${HEAD_BRANCH} -> ${BASE_BRANCH}" >&2

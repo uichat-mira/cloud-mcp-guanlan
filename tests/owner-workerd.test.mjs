@@ -11,7 +11,7 @@ const stamp=new Date().toISOString();
 async function setup(){
   const mf=new Miniflare({modules:true,scriptPath:"dist/worker.mjs",compatibilityDate:"2026-08-06",cf:false,bindings,d1Databases:{DB:"00000000-0000-4000-8000-000000000117"}});
   const db=await mf.getD1Database("DB");
-  for(const path of ["0001_poc","0002_source_leases","0003_guanlan_accounts","0004_consumer_news_state","0006_owner_management"]){
+  for(const path of ["0001_poc","0002_source_leases","0003_guanlan_accounts","0004_consumer_news_state","0005_guanlan_registration_receipts","0006_owner_management"]){
     const sql=await readFile("migrations/"+path+".sql","utf8");
     for(const statement of sql.split(";").map(s=>s.trim()).filter(Boolean))await db.prepare(statement).run();
   }
@@ -62,8 +62,14 @@ test("Owner identity, mandatory password change, account isolation, secret rotat
     assert.equal(JSON.stringify(stored).includes(result.secret),false);
     const after=await (await get(mf,"/owner/application",owner)).json();assert.equal(after.secret.version,1);assert.equal(JSON.stringify(after).includes(result.secret),false);
     assert.equal((await post(mf,"/owner/application/rotate",{password:replacement,version:0},owner)).status,409);
-    const second=await post(mf,"/owner/application/rotate",{password:replacement,version:1},owner);
-    assert.equal(second.status,200);const secondSecret=(await second.json()).secret;
+    const concurrent=await Promise.all([
+      post(mf,"/owner/application/rotate",{password:replacement,version:1},owner),
+      post(mf,"/owner/application/rotate",{password:replacement,version:1},owner),
+    ]);
+    assert.deepEqual(concurrent.map(r=>r.status).sort((a,b)=>a-b),[200,409]);
+    const second=concurrent.find(r=>r.status===200);
+    const secondSecret=(await second.json()).secret;
+    assert.equal((await (await get(mf,"/owner/application",owner)).json()).secret.version,2);
     assert.equal((await verify(mf,result.secret)).status,403);assert.equal((await verify(mf,secondSecret)).status,200);
     assert.equal((await get(mf,"/manage/data",mira)).status,200);
     const changedAgain=await post(mf,"/owner/password",{password:replacement,newPassword:next},owner);

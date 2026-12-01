@@ -19,7 +19,7 @@ Public sources and private subscriptions must not be conflated. Personal subscri
 ## Branches and delivery
 
 - The repository default branch is currently `dev` and is **not** production.
-- Normal flow: `feat/* → dev → test → prod`. Create `test`/`prod` only when environment setup is separately authorized; never deploy production from `dev`.
+- Guanlan environment exception (maintainer decision, 2026-12-01): `feat/* → dev → prod`. Development and acceptance run on the maintainer's Mac with local Wrangler/workerd and persistent local D1; there is no separate cloud dev/test/Canary deployment. The omitted test environment is replaced by local runtime integration, browser/critical-journey checks and deployment dry-run before promotion. Production remains protected: only `prod` may deploy the single formal instance, with explicit promotion, rollback anchor and production smoke. Create the prod branch only when separately authorized. Historical canary scripts are historical verification tools, not a release path.
 - A paid OpenCode external Worker may be dispatched only for an explicit, authorized, open Issue by a trusted maintainer using exactly `/worker run` on the Issue, or a maintainer-triggered `workflow_dispatch` with the Issue number.
 - The repository caller uses the pinned, centralized Organization Worker. Do not duplicate the engine or relax maintainer/issue validation, token permissions or run-scoped identity.
 - The Worker must produce an isolated branch, run the repository's verification gate and deliver a **Draft PR targeting dev**. No automatic merge, Issue closure, Project status mutation, deployment or production promotion.
