@@ -2,7 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {Miniflare} from "miniflare";
-import {rss} from "./fixtures.mjs";
+import {rss, subscribeFixture} from "./fixtures.mjs";
 import {retryDelayMs} from "../dist/scheduler.mjs";
 
 const now=Date.now();
@@ -28,7 +28,7 @@ async function withWorker(fetcher,run){
   });
   try {
     const db=await mf.getD1Database("DB");
-    for(const file of ["migrations/0001_poc.sql","migrations/0002_source_leases.sql"]){
+    for(const file of ["migrations/0001_poc.sql","migrations/0002_source_leases.sql","migrations/0003_guanlan_accounts.sql"]){
       const sql=await readFile(file,"utf8");
       for(const statement of sql.split(";").map(s=>s.trim()).filter(Boolean)) await db.prepare(statement).run();
     }
@@ -38,6 +38,7 @@ async function withWorker(fetcher,run){
 async function seed(db,id="feed-a",due=overdue,hours=1){
   await db.prepare("INSERT INTO poc_sources (id,url,interval_hours,due_at) VALUES (?,?,?,?)")
     .bind(id,SOURCE_URLS[id],hours,due).run();
+  await subscribeFixture(db,id,hours);
 }
 const tick=(worker,ts=now)=>worker.scheduled({cron:CRON,scheduledTime:ts});
 const count=db=>db.prepare("SELECT count(*) AS n FROM poc_news").first();
@@ -263,5 +264,53 @@ test("bulk D1 ingestion retains all forty bounded articles, timestamps and URL i
     assert.equal(state.last_status,"succeeded");
     assert.equal(state.retry_count,0);
     assert.equal(state.lease_token,null);
+  });
+});
+
+test("GLN-018: demand is required, effective overrides and cross-account minimum drive the next tick",async()=>{
+  let calls=0;
+  await withWorker(async()=>{calls++;return new Response(rss(1));},async({db,worker})=>{
+    await seed(db,"feed-a",overdue,1);
+    await db.prepare("DELETE FROM guanlan_account_subscriptions").run();
+    await tick(worker);assert.equal(calls,0);
+    await subscribeFixture(db,"feed-a",6,"account-a");
+    await db.prepare("INSERT INTO guanlan_consumer_subscriptions VALUES(?,?,?,?,?)").bind("account-a","account-a","feed-a",8,new Date().toISOString()).run();
+    await tick(worker);assert.equal(calls,1);
+    let row=await db.prepare("SELECT interval_hours,last_checked_at,due_at FROM poc_sources WHERE id='feed-a'").first();
+    assert.equal(row.interval_hours,8,"overridden baseline must not demand a faster refresh");
+    const past=new Date(Date.now()-4*3600000).toISOString();
+    await db.prepare("UPDATE poc_sources SET last_checked_at=?,due_at=? WHERE id='feed-a'").bind(past,new Date(Date.parse(past)+8*3600000).toISOString()).run();
+    await subscribeFixture(db,"feed-a",3,"account-b");
+    await tick(worker);assert.equal(calls,2);
+    row=await db.prepare("SELECT interval_hours,due_at FROM poc_sources WHERE id='feed-a'").first();
+    assert.equal(row.interval_hours,3);
+    assert.deepEqual((await db.prepare("SELECT account_id,interval_hours FROM guanlan_account_subscriptions ORDER BY account_id").all()).results,[{account_id:"account-a",interval_hours:6},{account_id:"account-b",interval_hours:3}]);
+    await db.prepare("DELETE FROM guanlan_account_subscriptions WHERE account_id='account-b'").run();
+    await db.prepare("UPDATE poc_sources SET last_checked_at=?,due_at=? WHERE id='feed-a'").bind(past,overdue).run();
+    await tick(worker);assert.equal(calls,2,"slower remaining demand prevents premature fetch");
+    await db.prepare("DELETE FROM guanlan_consumer_subscriptions WHERE account_id='account-a'").run();
+    await db.prepare("UPDATE poc_sources SET last_checked_at=? WHERE id='feed-a'").bind(new Date(Date.now()-7*3600000).toISOString()).run();
+    await tick(worker);assert.equal(calls,3,"removing override restores baseline");
+    assert.equal((await db.prepare("SELECT interval_hours FROM poc_sources WHERE id='feed-a'").first()).interval_hours,6);
+    await db.prepare("DELETE FROM guanlan_account_subscriptions").run();
+    await db.prepare("UPDATE poc_sources SET due_at=? WHERE id='feed-a'").bind(overdue).run();
+    await tick(worker);assert.equal(calls,3);
+    assert.equal((await count(db)).n,1);
+  });
+});
+
+test("GLN-018: cancel last demand while fetching permits completion but no future claim",async()=>{
+  let calls=0,enter,release;
+  const started=new Promise(r=>enter=r), held=new Promise(r=>release=r);
+  await withWorker(async()=>{calls++;enter();await held;return new Response(rss(1));},async({db,worker})=>{
+    await seed(db);
+    const run=tick(worker);
+    try{
+      await started;
+      await db.prepare("DELETE FROM guanlan_account_subscriptions").run();
+    }finally{release();await run;}
+    await db.prepare("UPDATE poc_sources SET due_at=? WHERE id='feed-a'").bind(overdue).run();
+    await tick(worker);assert.equal(calls,1);
+    assert.equal((await db.prepare("SELECT lease_token FROM poc_sources WHERE id='feed-a'").first()).lease_token,null);
   });
 });

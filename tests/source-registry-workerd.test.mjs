@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { Miniflare } from "miniflare";
-import { rss } from "./fixtures.mjs";
+import { rss, subscribeFixture } from "./fixtures.mjs";
 import { createD1SourceRegistry } from "../dist/source-registry.mjs";
 
 // GLN-008 T3: the controlled source admission contract runs against a real
@@ -166,6 +166,9 @@ test("a registered approved source is collected by the real workerd Cron path", 
   await withD1(async ({ db, worker }) => {
     const registered = await createD1SourceRegistry(db).register({ url: APPROVED, intervalHours: 1 });
     assert.equal(registered.ok, true);
+    await worker.scheduled({cron:"*/5 * * * *",scheduledTime:Date.now()});
+    assert.deepEqual(requested,[],"registration without demand must not fetch");
+    await subscribeFixture(db,registered.sourceId);
     const first = await worker.scheduled({ cron: "*/5 * * * *", scheduledTime: Date.now() });
     assert.equal(first.outcome, "ok");
     assert.deepEqual(requested, [APPROVED]);

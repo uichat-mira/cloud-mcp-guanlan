@@ -13,8 +13,6 @@ export type ManagementSource = {
   readonly label: string;
   readonly url: string;
   readonly registered: boolean;
-  readonly schedulerIntervalHours: number | null;
-  readonly dueAt: string | null;
   readonly lastStatus: string | null;
   readonly lastError: string | null;
   readonly lastCheckedAt: string | null;
@@ -48,8 +46,6 @@ export class ManagementReadError extends Error {
 type SourceRow = {
   id: string;
   url: string;
-  interval_hours: number;
-  due_at: string;
   last_status: string | null;
   last_error: string | null;
   last_checked_at: string | null;
@@ -86,7 +82,7 @@ export async function readManagementSnapshot(
   try {
     batch = await db.batch([
       db.prepare(`
-        SELECT id,url,interval_hours,due_at,last_status,last_error,last_checked_at,retry_count
+        SELECT id,url,last_status,last_error,last_checked_at,retry_count
           FROM poc_sources
          ORDER BY url
       `),
@@ -142,13 +138,11 @@ export async function readManagementSnapshot(
       label: feed.label,
       url: feed.url,
       registered: row !== null,
-      schedulerIntervalHours: row?.interval_hours ?? null,
-      dueAt: row?.due_at ?? null,
-      lastStatus: row?.last_status ?? null,
-      lastError: row?.last_error ?? null,
-      lastCheckedAt: row?.last_checked_at ?? null,
-      retryCount: row?.retry_count ?? null,
-      newsIngested24h: row ? recentNewsCounts.get(row.id) ?? 0 : null,
+      lastStatus: effectiveSource ? row?.last_status ?? null : null,
+      lastError: effectiveSource ? row?.last_error ?? null : null,
+      lastCheckedAt: effectiveSource ? row?.last_checked_at ?? null : null,
+      retryCount: effectiveSource ? row?.retry_count ?? null : null,
+      newsIngested24h: row && effectiveSource ? recentNewsCounts.get(row.id) ?? 0 : null,
       accountIntervalHours: row ? accountBySource.get(row.id) ?? null : null,
       consumerIntervalHours: row ? consumerBySource.get(row.id) ?? null : null,
       effectiveOrigin: effectiveSource?.origin ?? null,

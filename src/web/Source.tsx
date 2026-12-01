@@ -8,6 +8,7 @@ export function originLabel(origin: string | null): string {
 
 function status(source: ManagementSource) {
   if (!source.registered) return { label: "尚未加入采集库", klass: "" };
+  if (!source.effectiveOrigin) return { label: "未订阅", klass: "" };
   if (source.lastStatus === "succeeded") return { label: "采集正常", klass: "good" };
   if (source.lastStatus === "partial") return { label: "部分采集", klass: "" };
   if (source.lastStatus === "failed") return { label: "采集异常", klass: "bad" };
@@ -28,10 +29,10 @@ export function SourceRow({ source, open }: {
         <a className="source-url" href={source.url} target="_blank" rel="noreferrer">{source.url}</a>
       </div><SourceStatus source={source}/>
     </div>
-    <div className="effective">{source.effectiveOrigin ? <><strong>已订阅</strong> · {originLabel(source.effectiveOrigin)} · 偏好 {source.effectiveIntervalHours} 小时</> : "未订阅"}</div>
+    <div className="effective">{source.effectiveOrigin ? <><strong>已订阅</strong> · {originLabel(source.effectiveOrigin)} · 周期 {source.effectiveIntervalHours} 小时</> : "未订阅"}</div>
     <div className="source-actions">
       <button className="ghost-btn action-primary" onClick={() => open("subscription")}>{source.effectiveOrigin ? "编辑订阅" : "订阅"}</button>
-      <button className="ghost-btn" onClick={() => open("health")}>采集详情</button>
+      {source.effectiveOrigin && <button className="ghost-btn" onClick={() => open("health")}>采集详情</button>}
     </div>
   </article>;
 }
@@ -60,13 +61,12 @@ function collectionError(code: string | null) {
 export function HealthDetails({ source }: { source: ManagementSource }) {
   const fields: [string, ReactNode][] = [
     ["最近采集检查", time(source.lastCheckedAt)],
-    ["下次计划采集", time(source.dueAt)],
-    ["平台采集周期", source.schedulerIntervalHours === null ? "—" : source.schedulerIntervalHours + " 小时"],
+    ["我的采集周期", source.effectiveIntervalHours === null ? "—" : source.effectiveIntervalHours + " 小时"],
     ["近 24 小时入库", source.newsIngested24h == null ? "—" : source.newsIngested24h + " 条"],
     ["重试次数", source.retryCount ?? "—"],
     ["最近错误", source.lastError ? <>{collectionError(source.lastError)} <small>({source.lastError})</small></> : "—"],
   ];
-  return <><p className="modal-description"><SourceStatus source={source}/> · 平台实际采集状态</p>
+  return <><p className="modal-description"><SourceStatus source={source}/> · 实际采集状态</p>
     {source.lastStatus === "partial" && <p className="effective">响应达到 1 MiB 上限，仅保留完整新闻；不代表已同步全部内容。</p>}
     <div className="source-meta">{fields.map(([label, value]) => <div className="meta" key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>
   </>;
@@ -84,7 +84,7 @@ function SubscriptionForm({ source, level, value, busy, preview, save }: {
       event.preventDefault();
       if (!busy && !preview) save({ level, op: "upsert", sourceId: source.sourceId!, intervalHours: Number(hours) });
     }}>
-      <label>偏好周期 <input aria-label={title + "偏好周期（小时）"} type="number" min="1" max="24" step="1" required value={hours} onChange={e => setHours(e.target.value)} disabled={busy || preview}/> 小时</label>
+      <label>采集周期 <input aria-label={title + "采集周期（小时）"} type="number" min="1" max="24" step="1" required value={hours} onChange={e => setHours(e.target.value)} disabled={busy || preview}/> 小时</label>
       <button className="primary" type="submit" disabled={busy || preview}>{value === null ? (level === "account" ? "订阅" : "设置覆盖") : "保存"}</button>
       {value !== null && <button className="secondary" type="button" disabled={busy || preview} onClick={() => save({ level, op: "remove", sourceId: source.sourceId! })}>{level === "account" ? "取消订阅" : "恢复继承"}</button>}
     </form> : <p className="effective">来源尚未加入采集库，暂不可订阅。</p>}
@@ -94,7 +94,7 @@ function SubscriptionForm({ source, level, value, busy, preview, save }: {
 export function SubscriptionDetails({ source, busy, preview, save }: {
   source: ManagementSource; busy: boolean; preview: boolean; save: (mutation: SubscriptionMutation) => void;
 }) {
-  return <><p className="modal-description">设置订阅偏好。目前不改变平台实际采集周期。</p>
+  return <><p className="modal-description">设置采集周期。服务端按有效订阅需求采集；同源可能更早刷新。</p>
     <SubscriptionForm key={"account:" + source.accountIntervalHours} source={source} level="account" value={source.accountIntervalHours} busy={busy} preview={preview} save={save}/>
     <SubscriptionForm key={"consumer:" + source.consumerIntervalHours} source={source} level="consumer" value={source.consumerIntervalHours} busy={busy} preview={preview} save={save}/>
     <p className="effective">生效层级：{originLabel(source.effectiveIntervalSource)}；不改变其他消费者的配置。</p>

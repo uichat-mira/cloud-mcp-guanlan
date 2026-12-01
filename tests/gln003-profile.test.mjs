@@ -2,7 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {Miniflare} from "miniflare";
-import {rss} from "./fixtures.mjs";
+import {rss, subscribeFixture} from "./fixtures.mjs";
 
 const SOURCE="gln003-cf-status";
 const URL="https://www.cloudflarestatus.com/history.atom";
@@ -21,7 +21,7 @@ test("real scheduled three-mode profiler uses bounded production fetch, parser a
   });
   try{
     const db=await mf.getD1Database("DB");
-    for(const path of ["migrations/0001_poc.sql","migrations/0002_source_leases.sql"]){
+    for(const path of ["migrations/0001_poc.sql","migrations/0002_source_leases.sql","migrations/0003_guanlan_accounts.sql"]){
       const ddl=await readFile(path,"utf8");
       for(const query of ddl.split(";").map(x=>x.trim()).filter(Boolean))await db.prepare(query).run();
     }
@@ -33,6 +33,7 @@ test("real scheduled three-mode profiler uses bounded production fetch, parser a
     await db.prepare("INSERT INTO gln003_profile_plan(id,run) VALUES (?,0)").bind("gln003-profile-v1").run();
     await db.prepare("INSERT INTO poc_sources(id,url,interval_hours,due_at) VALUES (?,?,?,?)")
       .bind(SOURCE,URL,1,"1970-01-01T00:00:00.000Z").run();
+    await subscribeFixture(db,SOURCE);
     const health=await mf.dispatchFetch("https://example.test/health");
     assert.equal(health.status,200);
     assert.equal((await health.json()).publicApi,false);

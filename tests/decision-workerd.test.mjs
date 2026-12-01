@@ -1,4 +1,7 @@
 import { test } from "node:test";
+import { createHash } from "node:crypto";
+import { rss } from "./fixtures.mjs";
+import { issueManagementSessionCookie } from "../dist/manage.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -46,7 +49,9 @@ async function withWorker(run, options = {}) {
     compatibilityDate: "2026-08-06",
     cf: false,
     d1Databases: { DB: options.databaseId ?? TEST_ID },
-    bindings: FIXTURE_BINDINGS,
+    bindings: {...FIXTURE_BINDINGS,...options.bindings},
+    ...(options.fetcher?{serviceBindings:{TEST_FEED_FETCHER:options.fetcher}}:{}),
+    ...(options.outboundService?{outboundService:options.outboundService}:{}),
     ...(options.persist ? { d1Persist: options.persist } : {}),
   });
   try {
@@ -572,4 +577,53 @@ test("real workerd: invalid input, unprovisioned writers and legacy clients stay
       await empty.client.close();
     }
   });
+});
+
+test("GLN-018 real Web mutation → Cron → MCP read/decide → unsubscribe",async()=>{
+  const origin=new URL(MCP_TEST_RESOURCE_URL).origin;
+  const url="https://developers.cloudflare.com/changelog/rss/index.xml";
+  const token="mas_v1."+"A".repeat(22)+"."+"B".repeat(43);
+  const identity={issuer:"mira:cloud-auth",subject:"account-a",audience:origin+"/oauth-client",appId:MCP_TEST_APP_ID,expiresAt:new Date(Date.now()+1800000).toISOString()};
+  const bindings={...FIXTURE_BINDINGS,GUANLAN_APP_SECRET_SHA256:createHash("sha256").update("fixture-only").digest("hex"),GUANLAN_MANIFEST_REVISION:"1",GUANLAN_WEB_SESSION_SECRET:"W".repeat(43)};
+  let calls=0;
+  await withWorker(async({mf,db})=>{
+    await db.prepare("INSERT INTO poc_sources(id,url,interval_hours,due_at) VALUES(?,?,?,?)").bind("approved",url,1,STAMP).run();
+    for(const id of ["account-a","account-b"]){
+      await db.prepare("INSERT INTO guanlan_accounts VALUES(?,?)").bind(id,STAMP).run();
+      await db.prepare("INSERT INTO guanlan_consumers VALUES(?,?,?)").bind(id,id,STAMP).run();
+    }
+    const headers=new Headers();
+    assert.equal(await issueManagementSessionCookie(headers,identity,bindings,token),true);
+    const cookie=headers.get("set-cookie").split(";")[0];
+    const mutate=body=>mf.dispatchFetch(origin+"/manage/subscriptions",{method:"POST",headers:{cookie,origin,"content-type":"application/x-www-form-urlencoded"},body});
+    const worker=await mf.getWorker();
+    const tick=()=>worker.scheduled({cron:"*/5 * * * *",scheduledTime:Date.now()});
+    await tick();assert.equal(calls,0);
+    const sub=await mutate("level=account&op=upsert&sourceId=approved&intervalHours=2");
+    assert.equal(sub.status,200,await sub.text());
+    await tick();assert.equal(calls,1);
+    assert.equal((await db.prepare("SELECT interval_hours FROM poc_sources WHERE id='approved'").first()).interval_hours,2);
+    const a=await connect(mf,"fixture-writer-1",modern());
+    const b=await connect(mf,"fixture-writer-account-b",modern());
+    try{
+      const items=itemsOf(await callNews(a.client,{limit:50}));
+      assert.equal(items.length,2);
+      assert.equal(itemsOf(await callNews(b.client,{limit:50})).length,0);
+      const item=items[0];
+      const result=decisionOf(await callDecide(a.client,{url:item.url,status:"adopted",expectedVersion:0,operationId:"gln018-1"}));
+      assert.equal(result.state.status,"adopted");
+      assert.equal(itemsOf(await callNews(a.client,{status:["adopted"],limit:50}))[0].url,item.url);
+      const changed=await mutate("level=account&op=upsert&sourceId=approved&intervalHours=4");
+      assert.equal(changed.status,200);
+      const removed=await mutate("level=account&op=remove&sourceId=approved");
+      assert.equal(removed.status,200);
+      await db.prepare("UPDATE poc_sources SET due_at=? WHERE id='approved'").bind(STAMP).run();
+      await tick();assert.equal(calls,1);
+      assert.equal(await ledgerCount(db),1);
+      assert.equal(itemsOf(await callNews(a.client,{limit:50})).length,0);
+    }finally{await a.client.close();await b.client.close();}
+  },{bindings,fetcher:async req=>{assert.equal(req.url,url);calls++;return new Response(rss(2));},outboundService:async req=>{
+    assert.equal(req.url,MCP_TEST_ISSUER+"/v1/oauth/application-session");
+    assert.equal(req.headers.get("authorization"),"Bearer "+token);return Response.json(identity);
+  }});
 });

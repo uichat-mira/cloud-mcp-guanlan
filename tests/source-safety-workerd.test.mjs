@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { Miniflare } from "miniflare";
-import { rss } from "./fixtures.mjs";
+import { rss, subscribeFixture } from "./fixtures.mjs";
 
 // GLN-008 T3: the real workerd scheduled path, a real D1 database and an
 // isolated service-binding network fixture. No public RSS and no internal
@@ -31,7 +31,7 @@ async function withWorker(fetcher, run) {
   });
   try {
     const db = await mf.getD1Database("DB");
-    for (const path of ["migrations/0001_poc.sql", "migrations/0002_source_leases.sql"]) {
+    for (const path of ["migrations/0001_poc.sql", "migrations/0002_source_leases.sql","migrations/0003_guanlan_accounts.sql"]) {
       const sql = await readFile(path, "utf8");
       for (const statement of sql.split(";").map(s => s.trim()).filter(Boolean)) {
         await db.prepare(statement).run();
@@ -46,6 +46,7 @@ async function withWorker(fetcher, run) {
 async function seed(db, id, url, due = overdue) {
   await db.prepare("INSERT INTO poc_sources (id,url,interval_hours,due_at) VALUES (?,?,?,?)")
     .bind(id, url, 1, due).run();
+  await subscribeFixture(db,id);
 }
 const tick = worker => worker.scheduled({ cron: CRON, scheduledTime: now });
 const newsCount = async db => (await db.prepare("SELECT count(*) AS n FROM poc_news").first()).n;

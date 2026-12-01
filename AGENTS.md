@@ -6,7 +6,7 @@ Follow the **current** [Mira Organization AGENTS](https://github.com/uichat-mira
 
 Cloud Guanlan is the Mira Cloud multi-user **news collector and consumption-state service**. Product truth lives in [docs/product-design.md](docs/product-design.md). It does not own the Mira Cloud Account identity system, run Agent/LLM inference, do semantic recommendation, scrape entire articles, or decide whether an external consumer adopts news.
 
-Public sources and private subscriptions must not be conflated. Personal subscriptions/interest profiles and per-consumer status/history are private; the same URL can be fetched once without revealing which users follow it.
+Source admission is not collection demand. Only effective account/consumer subscriptions drive collection; no independent public-resource schedule. Preserve multi-account isolation and existing URL deduplication. Personal subscriptions/interest profiles and per-consumer status/history are private; the same URL can be fetched once without revealing which users follow it.
 
 ## Source of truth and work item contract
 

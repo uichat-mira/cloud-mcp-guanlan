@@ -156,10 +156,10 @@ test("real workerd/D1 management route reads only the authenticated account and 
     const snapshot = await data.json();
     assert.equal(snapshot.accountId, "account-a");
     assert.equal(snapshot.consumerId, "account-a");
-    assert.equal(snapshot.sources.find(source => source.url === CF).lastStatus, "succeeded");
-    assert.equal(snapshot.sources.find(source => source.url === HN).lastError, "feed_http_503");
-    assert.equal(snapshot.sources.find(source => source.url === CF).newsIngested24h, 1);
-    assert.equal(snapshot.sources.find(source => source.url === HN).newsIngested24h, 0);
+    assert.equal(snapshot.sources.find(source => source.url === CF).lastStatus, null);
+    assert.equal(snapshot.sources.find(source => source.url === HN).lastError, null);
+    assert.equal(snapshot.sources.find(source => source.url === CF).newsIngested24h, null);
+    assert.equal(snapshot.sources.find(source => source.url === HN).newsIngested24h, null);
     assert.equal(snapshot.sources.find(source => !source.registered).newsIngested24h, null);
     assert.equal(snapshot.sources.some(source => source.url === LEGACY), false);
     assert.equal(snapshot.sources.find(source => source.url === HN).effectiveOrigin, null);
