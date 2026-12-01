@@ -92,6 +92,17 @@ test("real browser: independent tabs, client modal, keyboard, narrow screen, saf
     const navBox=await nav.boundingBox(), workspaceBox=await page.locator(".workspace").boundingBox();
     assert.ok(navBox.x+navBox.width<=workspaceBox.x);
     assert.ok(Math.abs(navBox.y-workspaceBox.y)<=1);
+    const headerBox=await page.locator(".manage-top").boundingBox();
+    assert.ok(Math.abs(headerBox.x+headerBox.width-workspaceBox.x-workspaceBox.width)<=1);
+    const navLabels=["发现","关注","账号","订阅"];
+    for(const label of navLabels){
+      await nav.getByRole("button",{name:label,exact:true}).click();
+      const panel=page.getByRole("region",{name:label,exact:true});
+      await panel.waitFor();
+      const bounds=await panel.boundingBox();
+      assert.ok(Math.abs(bounds.x-workspaceBox.x)<=1);
+      assert.ok(Math.abs(bounds.width-workspaceBox.width)<=1);
+    }
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
     await page.getByRole("button",{name:"编辑订阅"}).first().click();
     await dialog.waitFor();
@@ -124,6 +135,14 @@ test("Owner application information uses an independent tab, flat credential fie
     assert.deepEqual(style,{background:"rgba(0, 0, 0, 0)",border:"0px",padding:"0px"});
     assert.equal(await instance.getByText("••••••••••••••••",{exact:true}).count(),1);
     assert.equal(await instance.locator("button.primary").count(),0);
+    for(const width of [390,768,1127,1440]){
+      await page.setViewportSize({width,height:844});
+      const panel=await page.locator(".workspace").boundingBox(), fields=await instance.boundingBox();
+      assert.ok(Math.abs(panel.x-fields.x)<=1);
+      assert.ok(Math.abs(panel.width-fields.width)<=1);
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    }
+    await page.setViewportSize({width:390,height:844});
     assert.equal(await instance.getByText("观澜 Guanlan",{exact:true}).count(),0);
     assert.equal(await instance.getByText("Origin",{exact:true}).count(),1);
     assert.equal(await instance.getByText("https://guanlan.tomz.io",{exact:true}).count(),1);
