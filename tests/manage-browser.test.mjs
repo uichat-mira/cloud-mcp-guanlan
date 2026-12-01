@@ -15,8 +15,6 @@ test("real browser: independent tabs, client modal, keyboard, narrow screen, saf
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     page.on("console", message => { if (message.type() === "error" && /Content Security Policy/.test(message.text())) errors.push(message.text()); });
-    let navigations = 0;
-    page.on("framenavigated", frame => { if (frame === page.mainFrame()) navigations++; });
     await page.goto(url + "?tab=subscriptions&utm_source=chatgpt.com");
     await page.getByRole("button",{name:"编辑订阅"}).first().waitFor();
     const nav = page.getByRole("navigation",{name:"我的观澜"});
@@ -136,6 +134,11 @@ test("Owner application information uses an independent tab, flat credential fie
     browser=await chromium.launch(process.env.GUANLAN_BROWSER_CHANNEL ? {channel:process.env.GUANLAN_BROWSER_CHANNEL} : {});
     const page=await browser.newPage({viewport:{width:390,height:844}});
     const url="http://127.0.0.1:"+server.address().port+"/manage";
+    await page.goto(new URL("/owner/login",url).href);
+    await page.getByText("视觉预览 · 不接受真实账号或密码",{exact:true}).waitFor();
+    assert.equal(await page.getByLabel("账号",{exact:true}).isDisabled(),true);
+    assert.equal(await page.getByLabel("密码",{exact:true}).isDisabled(),true);
+    assert.equal(await page.getByRole("button",{name:"登录",exact:true}).isDisabled(),true);
     await page.goto(url);
     await page.getByRole("navigation",{name:"我的观澜"}).getByRole("button",{name:"应用",exact:true}).click();
     const instance=page.getByRole("region",{name:"当前应用实例"});

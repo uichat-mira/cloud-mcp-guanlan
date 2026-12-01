@@ -89,10 +89,6 @@ function parseMutationBody(body:string):ParsedMutation|null{
   return{level,op,sourceId,intervalHours:Number(intervalRaw)};
 }
 
-async function requireSession(request:Request,env:ManagementEnv){
-  return readManagementSession(request,env);
-}
-
 export async function handleManagementRequest(
   request:Request,
   env:ManagementEnv,
@@ -117,7 +113,7 @@ export async function handleManagementRequest(
     if(url.pathname===MANAGEMENT_PATH&&request.method==="GET")return new Response(null,{status:302,headers:{location:"/owner/login","cache-control":"no-store"}});
     return failure(403,"必须修改密码","首次登录需要先修改密码。","owner_password_change_required","/","返回观澜");
   }
-  const session=owner?{ok:true as const,principal:{accountId:owner.account_id,consumerId:owner.account_id,scopes:["guanlan.manage"],issuer:"guanlan:local-owner",audience:instance.clientId,expiresAt:Math.floor(Date.now()/1000)+900},authorities:["account","consumer"] as const}:await requireSession(request,env);
+  const session=owner?{ok:true as const,principal:{accountId:owner.account_id,consumerId:owner.account_id,scopes:["guanlan.manage"],issuer:"guanlan:local-owner",audience:instance.clientId,expiresAt:Math.floor(Date.now()/1000)+900},authorities:["account","consumer"] as const}:await readManagementSession(request,env);
   if(!session.ok){
     if(session.failure==="not_configured"){
       return failure(503,"管理界面未配置","观澜尚未配置 Web 管理会话密钥。","management_session_not_configured","/","返回观澜");
