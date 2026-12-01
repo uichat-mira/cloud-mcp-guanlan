@@ -5,7 +5,7 @@ import { isManagementTab, managementTabs, type ManagementTab } from "../manage/v
 import type { ManagementSnapshot } from "../manage/service";
 import { changeSubscription, logout, ManagementApiError, readSnapshot, type SubscriptionMutation } from "./api";
 import { HealthDetails, originLabel, SourceRow, SubscriptionDetails } from "./Source";
-import { Applications,OwnerLogin } from "./Owner";
+import { Applications,OwnerLogin,OwnerPassword } from "./Owner";
 import "./management.css";
 
 type Modal = { kind: "subscription" | "health"; source: string };
@@ -97,7 +97,7 @@ function App() {
   const selected = snapshot?.sources.find(source => source.url === modal?.source);
   return <>
     {preview && <div className="preview-banner">视觉预览 · 示例数据 · 不连接真实账户或数据库 · 表单不可提交</div>}
-    <main className="manage-shell">
+    <main className="manage-shell manage-layout">
       <header className="manage-top"><a className="manage-brand" href="/"><img src="/favicon.svg" alt=""/><span>观澜 <small>Guanlan</small></span></a>
         <div className="manage-actions"><button className="ghost-btn" onClick={() => selectTab("account")}>{snapshot?.role==="owner"?"Owner":"Mira ID"}</button><button onClick={() => void signOut()} disabled={busy || preview || expired}>退出</button></div>
       </header>
@@ -119,6 +119,7 @@ function App() {
           {tab === "account" && <div className="settings-list">
             <div className="setting"><div><strong>{snapshot.role==="owner"?"Owner":"Mira ID"}</strong><p>新闻订阅与阅读记忆归属于此账号。</p></div><code>{maskId(snapshot.accountId)}</code></div>
             <div className="setting"><div><strong>当前消费者</strong><p>当前与账号绑定；消费者管理尚未开放。</p></div><code>{maskId(snapshot.consumerId)}</code></div>
+            {snapshot.role==="owner" && <OwnerPassword preview={preview}/>}
           </div>}
         </section>}
         <footer className="manage-foot">观世界 · 识时势　/　观澜 Guanlan</footer>
