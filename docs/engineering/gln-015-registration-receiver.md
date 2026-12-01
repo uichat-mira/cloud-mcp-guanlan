@@ -57,7 +57,7 @@ Mira ID 的应用/服务声明属于 MCP 外层。它不能复制 Tool Schema、
 - `guanlan_news_recent`
 - `guanlan_news_decide`
 
-manifest 只保存这些 tool name 的引用与可选治理提示；输入/输出 schema、description 与官方 ToolAnnotations 以实时 `tools/list` 为准。
+manifest 只保存这些 tool name 的引用与可选治理提示；GLN-019 为三项工具均声明 sensitive-data-read（决策返回私有消费状态、原因及成果链接）。不额外声明无依据的风险或确认建议。此治理变更发布前须递增 GUANLAN_MANIFEST_REVISION，按 V1 正常登记刷新，不适用 icon-only 例外。输入/输出 schema、description 与官方 ToolAnnotations 以实时 `tools/list` 为准。
 
 ## 4. Access credential
 
@@ -74,7 +74,7 @@ manifest 只保存这些 tool name 的引用与可选治理提示；输入/输�
 
 本阶段 `consumerId = sub`：账号主体就是默认稳定消费身份。数据库里历史上支持的多消费者模型不因此自动删除，但任何新的命名消费者/切换能力必须另立产品与授权合同，不能靠客户端参数或自定义 JWT claim 偷渡。
 
-`guanlan_news_decide` 继续独立检查 `guanlan.write` 作为资源端纵深防御。当前 Mira ID V1 **不支持 application service 按次选择 scope 子集**：合法 `news` 凭据会携带 manifest 声明的 read + write；如果未来需要只读 grant，应先扩展开放平台合同或另立清晰服务边界，不能在观澜私自发明半套签发协议。
+`guanlan_news_decide` 只向具有 guanlan.write 的已验证凭据注册/发现，并在执行时继续独立检查 `guanlan.write` 作为资源端纵深防御。当前 Mira ID V1 **不支持 application service 按次选择 scope 子集**：合法 `news` 凭据会携带 manifest 声明的 read + write；如果未来需要只读 grant，应先扩展开放平台合同或另立清晰服务边界，不能在观澜私自发明半套签发协议。
 
 ## 5. OAuth grant bootstrap
 

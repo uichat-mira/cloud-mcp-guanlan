@@ -164,7 +164,7 @@ function errorText(result) {
 const ledgerCount = async db =>
   (await db.prepare("SELECT count(*) AS n FROM guanlan_consumer_news_states").first()).n;
 
-test("real workerd: the write tool is discoverable, annotated as a write, and requires the write scope", async () => {
+test("real workerd: the write tool is discoverable only with write scope and direct read-only calls cannot mutate", async () => {
   await withWorker(async ({ mf, db }) => {
     await seedBaseline(db);
 
@@ -173,24 +173,17 @@ test("real workerd: the write tool is discoverable, annotated as a write, and re
       const listed = await readOnly.client.listTools();
       assert.deepEqual(
         listed.tools.map(tool => tool.name).sort(),
-        ["guanlan_news_decide", "guanlan_news_recent", "guanlan_whoami"],
+        ["guanlan_news_recent", "guanlan_whoami"],
       );
-      const decideTool = listed.tools.find(tool => tool.name === "guanlan_news_decide");
-      assert.equal(decideTool.annotations.readOnlyHint, false);
-      assert.equal(decideTool.annotations.destructiveHint, false);
-      assert.equal(decideTool.annotations.idempotentHint, true);
-      for (const tool of listed.tools.filter(candidate => candidate.name !== "guanlan_news_decide")) {
-        assert.equal(tool.annotations.readOnlyHint, true);
+      for (const tool of listed.tools) {
+        assert.deepEqual(tool.annotations, {readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false});
       }
-      // Discovery works, but a read-only credential must never change state.
-      const forbidden = await callDecide(readOnly.client, {
-        url: NEWS.shared1,
-        status: "adopted",
-        expectedVersion: 0,
+      // A direct call by name must still be denied; the server does not rely on
+      // a well-behaved client hiding the unavailable tool.
+      await assert.rejects(callDecide(readOnly.client, {
+        url: NEWS.shared1, status: "adopted", expectedVersion: 0,
         operationId: "read-only-attempt",
-      });
-      assert.match(errorText(forbidden), /guanlan_decision_forbidden/);
-      assert.match(errorText(forbidden), /guanlan\.write/);
+      }), error => error.code === -32602 && /Tool guanlan_news_decide not found/.test(error.message));
       assert.equal(await ledgerCount(db), 0);
 
       // Reading itself still works and writes nothing.
@@ -200,6 +193,19 @@ test("real workerd: the write tool is discoverable, annotated as a write, and re
     } finally {
       await readOnly.client.close();
     }
+    const writer = await connect(mf, "fixture-writer-1", modern());
+    try {
+      const listed = await writer.client.listTools();
+      assert.deepEqual(listed.tools.map(tool => tool.name).sort(),
+        ["guanlan_news_decide", "guanlan_news_recent", "guanlan_whoami"]);
+      for (const tool of listed.tools) {
+        assert.deepEqual(tool.annotations, {
+          readOnlyHint:tool.name !== "guanlan_news_decide",
+          destructiveHint:false,idempotentHint:true,openWorldHint:false,
+        });
+      }
+    } finally { await writer.client.close(); }
+
   });
 });
 

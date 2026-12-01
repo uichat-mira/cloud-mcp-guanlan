@@ -56,6 +56,12 @@ test("Guanlan publishes one Mira ID V1 application with one standard MCP news se
     new Set(["guanlan_whoami", "guanlan_news_recent", "guanlan_news_decide"]),
   );
   assert.equal(new Set(refs).size, refs.length);
+  assert.equal(service.toolGovernance.length, refs.length);
+  assert.deepEqual(new Set(service.toolGovernance.map(entry => entry.toolRef)), new Set(refs));
+  for (const entry of service.toolGovernance) {
+    assert.deepEqual(entry.riskHints, ["sensitive-data-read"]);
+    assert.equal("confirmationHint" in entry, false);
+  }
 
   const serialized = JSON.stringify(manifest);
   assert.doesNotMatch(serialized, /GUANLAN_APP_SECRET|test-secret|SHA256/);

@@ -115,11 +115,12 @@ test("real workerd modern MCP client discovers and calls read-only tools", async
       const listed = await client.listTools();
       assert.deepEqual(
         listed.tools.map(tool => tool.name).sort(),
-        ["guanlan_news_decide", "guanlan_news_recent", "guanlan_whoami"],
+        ["guanlan_news_recent", "guanlan_whoami"],
       );
       for (const tool of listed.tools) {
-        const readOnly = tool.name !== "guanlan_news_decide";
-        assert.equal(tool.annotations?.readOnlyHint, readOnly, tool.name);
+        assert.equal(tool.annotations?.readOnlyHint, true, tool.name);
+        assert.equal(tool.annotations?.idempotentHint, true);
+        assert.equal(tool.annotations?.openWorldHint, false);
         assert.equal(tool.annotations?.destructiveHint, false);
       }
 
@@ -201,7 +202,7 @@ test("modern requests carry no session id and reject missing standard headers", 
     });
     assert.equal(ok.status, 200);
     assert.equal(ok.headers.get("mcp-session-id"), null);
-    assert.equal((await ok.json()).result.tools.length, 3);
+    assert.equal((await ok.json()).result.tools.length, 2);
 
     const missingHeaders = { ...headers };
     delete missingHeaders["Mcp-Method"];
