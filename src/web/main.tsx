@@ -95,7 +95,7 @@ function App() {
   const selected = snapshot?.sources.find(source => source.url === modal?.source);
   return <>
     {preview && <div className="preview-banner">视觉预览 · 示例数据 · 不连接真实账户或数据库 · 表单不可提交</div>}
-    <main className="manage-shell">
+    <main className="manage-shell manage-layout">
       <header className="manage-top"><a className="manage-brand" href="/"><img src="/favicon.svg" alt=""/><span>观澜 <small>Guanlan</small></span></a>
         <div className="manage-actions"><button className="ghost-btn" onClick={() => selectTab("account")}>Mira ID</button><button onClick={() => void signOut()} disabled={busy || preview || expired}>退出</button></div>
       </header>

@@ -19,6 +19,9 @@ test("real browser: independent tabs, client modal, keyboard, narrow screen, saf
     page.on("framenavigated", frame => { if (frame === page.mainFrame()) navigations++; });
     await page.goto(url + "?tab=subscriptions&utm_source=chatgpt.com");
     await page.getByRole("button",{name:"编辑订阅"}).first().waitFor();
+    const nav = page.getByRole("navigation",{name:"我的观澜"});
+    assert.equal(await nav.evaluate(el=>getComputedStyle(el).flexDirection),"row");
+    assert.ok((await nav.boundingBox()).y < (await page.locator(".workspace").boundingBox()).y);
     const sourceCards = page.locator(".source-list > article");
     assert.equal(await sourceCards.count(),2);
     assert.equal(await sourceCards.first().evaluate(el=>getComputedStyle(el).borderRadius),"8px");
@@ -39,7 +42,7 @@ test("real browser: independent tabs, client modal, keyboard, narrow screen, saf
     assert.ok(box.x >= 0 && box.x+box.width <= 390 && box.y >= 0 && box.y+box.height <= 844);
     await page.keyboard.press("Escape");
     await dialog.waitFor({state:"hidden"});
-    assert.equal(await page.getByRole("button",{name:"编辑订阅"}).first().evaluate(el=>el===document.activeElement),true);
+    await page.waitForFunction(() => document.querySelector(".source-card .action-primary") === document.activeElement);
     await page.getByRole("navigation",{name:"我的观澜"}).getByRole("button",{name:"关注",exact:true}).click();
     await page.getByRole("region",{name:"关注",exact:true}).waitFor();
     assert.equal(await page.locator(".manage-hero").count(),0);
@@ -85,6 +88,11 @@ test("real browser: independent tabs, client modal, keyboard, narrow screen, saf
     await page.getByText("账户 · 偏好 6 小时",{exact:false}).waitFor();
     assert.deepEqual(errors,[]);
     await page.setViewportSize({width:1280,height:800});
+    assert.equal(await nav.evaluate(el=>getComputedStyle(el).flexDirection),"column");
+    const navBox=await nav.boundingBox(), workspaceBox=await page.locator(".workspace").boundingBox();
+    assert.ok(navBox.x+navBox.width<=workspaceBox.x);
+    assert.ok(Math.abs(navBox.y-workspaceBox.y)<=1);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
     await page.getByRole("button",{name:"编辑订阅"}).first().click();
     await dialog.waitFor();
     const desktop = await dialog.boundingBox();
