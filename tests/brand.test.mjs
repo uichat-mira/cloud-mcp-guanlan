@@ -23,6 +23,7 @@ test("brand contract keeps one Guanlan identity across home, kit and assets", ()
   assert.match(home, /href="\/brand"/);
   assert.doesNotMatch(home, /(?:src|href)="https?:\/\//);
   assert.doesNotMatch(home, /<script\b/i);
+  assert.doesNotMatch(home, /<svg\b|home-visual/);
 
   const kit = renderGuanlanBrandPage();
   assert.match(kit, /BRAND SYSTEM/);
