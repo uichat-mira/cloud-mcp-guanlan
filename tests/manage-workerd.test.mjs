@@ -28,13 +28,14 @@ const HN = "https://hnrss.org/newest?count=5";
 const LEGACY = "https://example.com/legacy.xml";
 const stamp = "2026-11-27T04:00:00.000Z";
 
-async function withWorker(run) {
+async function withWorker(run, outboundService) {
   const mf = new Miniflare({
     modules: true,
     scriptPath: "dist/worker.mjs",
     compatibilityDate: "2026-08-06",
     cf: false,
     bindings: BINDINGS,
+    ...(outboundService ? {outboundService} : {}),
     d1Databases: { DB: "00000000-0000-4000-8000-000000000116" },
   });
   try {
@@ -274,4 +275,78 @@ test("management logout preserves origin checks and clears the session cookie", 
     assert.deepEqual(await result.json(),{ok:true});
     assert.match(result.headers.get("set-cookie"), /Max-Age=0/i);
   });
+});
+
+test("real workerd: confirmed OAuth initializes an isolated account and default consumer, repeat preserves subscriptions, failures roll back",async()=>{
+  let subject="new-account", mismatch=false, exchangeCount=0;
+  const expiresAt=new Date(Date.now()+1800_000).toISOString();
+  const code="mca_v1."+"A".repeat(22)+"."+"B".repeat(43);
+  const access="mas_v1."+"C".repeat(22)+"."+"D".repeat(43);
+  const outbound=async request=>{
+    const url=new URL(request.url);
+    assert.equal(url.origin,BINDINGS.CLOUD_AUTH_ISSUER);
+    const identity={issuer:"mira:cloud-auth",subject,audience:ORIGIN+"/oauth-client",appId:BINDINGS.GUANLAN_APP_ID,expiresAt};
+    if(url.pathname==="/v1/oauth/token"){
+      exchangeCount++;
+      assert.equal(request.method,"POST");
+      const body=new URLSearchParams(await request.text());
+      assert.equal(body.get("code"),code);
+      assert.equal(body.get("client_id"),identity.audience);
+      return Response.json({...identity,access_token:access,token_type:"Bearer",expires_in:1800});
+    }
+    assert.equal(url.pathname,"/v1/oauth/application-session");
+    assert.equal(request.headers.get("authorization"),"Bearer "+access);
+    return Response.json({...identity,subject:mismatch?"other-account":subject});
+  };
+  await withWorker(async({mf,db})=>{
+    await seed(db);
+    async function login(){
+      const start=await mf.dispatchFetch(ORIGIN+"/auth/start",{redirect:"manual"});
+      assert.equal(start.status,302);
+      const state=new URL(start.headers.get("location")).searchParams.get("state");
+      const cookies=start.headers.getSetCookie().map(x=>x.split(";")[0]).join("; ");
+      return mf.dispatchFetch(ORIGIN+"/auth/callback?code="+code+"&state="+state,{headers:{cookie:cookies},redirect:"manual"});
+    }
+    function managementCookie(response){
+      return response.headers.getSetCookie().find(x=>x.startsWith("__Host-guanlan_manage="))?.split(";")[0];
+    }
+    let response=await login();
+    assert.equal(response.status,200);
+    assert.match(await response.text(),/业务空间已准备好/);
+    const cookie=managementCookie(response);
+    assert.ok(cookie);
+    assert.equal((await rows(db,"SELECT count(*) AS n FROM guanlan_accounts WHERE account_id=?",subject))[0].n,1);
+    const consumers=await rows(db,"SELECT account_id,consumer_id,created_at FROM guanlan_consumers WHERE account_id=?",subject);
+    assert.equal(consumers.length,1);
+    assert.equal(consumers[0].consumer_id,subject);
+    const snapshot=await mf.dispatchFetch(ORIGIN+"/manage/data",{headers:{cookie}});
+    assert.equal(snapshot.status,200);
+    assert.equal((await snapshot.json()).accountId,subject);
+    assert.equal((await post(mf,cookie,"level=account&op=upsert&sourceId=src-cf&intervalHours=4")).status,200);
+    response=await login();
+    assert.equal(response.status,200);
+    assert.deepEqual(await rows(db,"SELECT account_id,consumer_id,created_at FROM guanlan_consumers WHERE account_id=?",subject),consumers);
+    assert.deepEqual(await rows(db,"SELECT account_id,source_id,interval_hours FROM guanlan_account_subscriptions ORDER BY account_id"),[
+      {account_id:"account-b",source_id:"src-hn",interval_hours:3},
+      {account_id:"new-account",source_id:"src-cf",interval_hours:4}
+    ]);
+    subject="mismatch-account";mismatch=true;
+    response=await login();
+    assert.equal(response.status,502);
+    assert.equal(managementCookie(response),undefined);
+    assert.equal((await rows(db,"SELECT count(*) AS n FROM guanlan_accounts WHERE account_id=?",subject))[0].n,0);
+    mismatch=false;subject="local-owner:forged";
+    response=await login();
+    assert.equal(response.status,502);
+    assert.equal(managementCookie(response),undefined);
+    assert.equal((await rows(db,"SELECT count(*) AS n FROM guanlan_accounts WHERE account_id=?",subject))[0].n,0);
+    subject="rollback-account";
+    await db.prepare("CREATE TRIGGER provisioning_failure BEFORE INSERT ON guanlan_consumers WHEN NEW.account_id='rollback-account' BEGIN SELECT RAISE(FAIL,'test failure'); END").run();
+    response=await login();
+    assert.equal(response.status,503);
+    assert.match(await response.text(),/account_space_unavailable/);
+    assert.equal(managementCookie(response),undefined);
+    assert.equal((await rows(db,"SELECT count(*) AS n FROM guanlan_accounts WHERE account_id=?",subject))[0].n,0);
+    assert.equal(exchangeCount,5);
+  },outbound);
 });

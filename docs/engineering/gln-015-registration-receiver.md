@@ -126,3 +126,13 @@ manifest 只保存这些 tool name 的引用与可选治理提示；输入/输�
 - `GET /owner/application` 仅返回实例标识、Origin 和 Secret 状态；`POST /owner/application/rotate` 需要 Owner 会话、同源请求、当前密码与预期 Secret 版本。初始摘要不可恢复；新值使用随机 256-bit secret，单次响应显示，D1 保存单向摘要。
 - 登记验证在首次轮换前使用既有部署摘要，之后仅使用当前 D1 摘要。不得记录或回显明文，亦不改变 manifest、APP_ID、MCP 协议或 Mira ID ownership。
 - 本地视觉预览使用示例 Owner 身份及只读接口，绝不是正式登录凭据。需真实 Cloudflare CPU/配额、初始化、迁移及真实 Mira ID 登记验证后方可发布。
+
+## 2026-12-01 · 阶段五：确认身份后建立业务空间
+
+在本地运行路线中发现：旧 OAuth V1 回调确认应用身份后仅签发管理 Cookie，未初始化新账号的 Guanlan D1 空间。登录成功后管理数据仍可能返回 409。修复点为 `src/application/oauth.ts`：Mira ID 授权码兑换、独立 application-session 确认及精确主体检查通过后，以一次 D1 batch 建立账户与默认稳定消费者（consumerId = sub）；冲突不覆盖已有数据；拒绝 local-owner: 命名空间；数据库失败返回明确 503、不签发新管理 Cookie。无需 migration，不恢复历史 HMAC 注册 receiver，不在 MCP 读取或工具调用时偷偷开户。已经存在的账号可通过重新 OAuth 登录补齐空间。
+
+证据：typecheck、build、application OAuth/instance、management workerd、MCP auth、Owner workerd 专项 26/26 通过。实际 workerd/D1 测试使用受控外部 OAuth 响应 fixture，验证新用户管理读取与订阅写入、重复登录保留原消费者及订阅、独立账户隔离、主体不一致/Owner 冒充拒绝、注入消费者写入失败时账户插入回滚且无新管理 Cookie。真实线上 Mira ID 签发未参与此测试。
+
+公开 manifest 实际读取：正式域名 guanlan.tomz.io / revision 2 / news / mcp@2026-07-28 / guanlan.read + guanlan.write；本地 localhost:18737 / guanlan.local.dev / revision 1，保持独立实例。本地没有 CLOUD_AUTH_ISSUER/JWKS 绑定；正式登记需要 Mira ID 服务端访问规范公网 HTTPS origin，不能让线上 ID 注册 localhost，也不能将本地 fixture 冒充正式账号。保留正式域名的原版本，不开启生产 Cron，不部署、不轮换真实凭据、不修改现有用户数据。
+
+待真实验收：维护者本人登记/授权正式实例；实际已登记设备获取 V1 news 短票并调用真实资源，核对隔离和撤销。当前短时本地签名管理会话在回调确认后不再在线复核 Mira ID；Cloud Auth 当前 OAuth V1 文档要求受保护业务操作复核应用会话有效性，现有 GLN-015 不持久化临时 token 与管理会话设计之间需要明确后续安全合同，不能声称已实现即时 Web 撤权。MCP 独立短票按 exp 到期。上述生产验证缺口不妨碍本地阶段五功能施工，但不得作为真实线上验收通过。

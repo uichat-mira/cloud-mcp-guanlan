@@ -100,6 +100,8 @@ test("OAuth callback establishes a short-lived Guanlan management session withou
     appId: ENV.GUANLAN_APP_ID,
     expiresAt,
   };
+  const writes=[];
+  const db={prepare(sql){return {bind(...args){return {sql,args}}}},async batch(statements){writes.push(...statements);return statements.map(()=>({success:true}));}};
   let calls = 0;
   const fetchFn = async (input, init) => {
     calls += 1;
@@ -134,10 +136,13 @@ test("OAuth callback establishes a short-lived Guanlan management session withou
         "&state=" + encodeURIComponent(state),
       { headers: { cookie: flowCookie(state, verifier) } },
     ),
-    MANAGE_ENV,
+    {...MANAGE_ENV, DB:db},
     fetchFn,
   );
   assert.equal(calls, 2);
+  assert.equal(writes.length,2);
+  assert.equal(writes[0].args[0],identity.subject);
+  assert.deepEqual(writes[1].args.slice(0,2),[identity.subject,identity.subject]);
   assert.equal(response.status, 200);
   const html = await response.text();
   assert.match(html, /观澜已连接/);
