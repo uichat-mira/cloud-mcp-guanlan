@@ -193,6 +193,7 @@ async function matchesSecretDigest(
 export async function handleApplicationRequest(
   request: Request,
   env: ApplicationEnv,
+  activeDigest: (appId:string)=>Promise<string> = async()=>env.GUANLAN_APP_SECRET_SHA256!,
 ): Promise<Response | null> {
   const url = new URL(request.url);
   if (
@@ -235,10 +236,7 @@ export async function handleApplicationRequest(
     typeof fields.appSecret !== "string" ||
     fields.appSecret.length < 16 ||
     fields.appSecret.length > 512 ||
-    !await matchesSecretDigest(
-      fields.appSecret,
-      env.GUANLAN_APP_SECRET_SHA256!,
-    )
+    !await activeDigest(instance.appId).then(value=>matchesSecretDigest(fields.appSecret as string,value)).catch(()=>false)
   ) {
     return denied();
   }

@@ -5,6 +5,7 @@ import { isManagementTab, managementTabs, type ManagementTab } from "../manage/v
 import type { ManagementSnapshot } from "../manage/service";
 import { changeSubscription, logout, ManagementApiError, readSnapshot, type SubscriptionMutation } from "./api";
 import { HealthDetails, originLabel, SourceRow, SubscriptionDetails } from "./Source";
+import { Applications,OwnerLogin,OwnerPassword } from "./Owner";
 import { AccountMenu } from "./AccountMenu";
 import "./management.css";
 
@@ -42,6 +43,7 @@ function App() {
     try {
       const result = await readSnapshot();
       setSnapshot(result.data); setPreview(result.preview); setExpired(false);
+      if(result.data.role!=="owner")setTab(t=>t==="applications"?"subscriptions":t);
     } catch (error) {
       setSnapshot(null); report(error, setError);
     } finally { setLoading(false); }
@@ -98,9 +100,9 @@ function App() {
     {preview && <div className="preview-banner">视觉预览 · 示例数据 · 不连接真实账户或数据库 · 表单不可提交</div>}
     <main className="manage-shell manage-layout">
       <header className="manage-top"><a className="manage-brand" href="/"><img src="/favicon.svg" alt=""/><span>观澜 <small>Guanlan</small></span></a>
-        <AccountMenu label="Mira ID" disabled={busy || preview || expired || loading || !snapshot} onAccount={() => selectTab("account")} onLogout={() => void signOut()}/>
+        <AccountMenu label={snapshot?.role==="owner"?"Owner":"Mira ID"} disabled={busy || preview || expired || loading || !snapshot} onAccount={() => selectTab("account")} onLogout={() => void signOut()}/>
       </header>
-      <nav className="manage-nav" aria-label="我的观澜">{managementTabs.map(item =>
+      <nav className="manage-nav" aria-label="我的观澜">{managementTabs.filter(item=>item.id!=="applications"||snapshot?.role==="owner").map(item =>
         <button key={item.id} aria-current={tab === item.id ? "page" : undefined} onClick={() => selectTab(item.id)}>{item.label}</button>
       )}</nav>
       <div className="workspace">
@@ -114,9 +116,11 @@ function App() {
             {tab === "discover" && <p className="effective">自定义 RSS / Atom 尚未开放。</p>}
           </>}
           {tab === "interests" && <><div className="interests">{snapshot.interests.length ? snapshot.interests.map((item, i) => <span className="interest" key={i}>{item.value}<small>{originLabel(item.origin)}</small></span>) : "暂无关注点"}</div><p className="effective">编辑尚未开放。</p></>}
+          {tab === "applications" && snapshot.role==="owner" && <Applications preview={preview}/>}
           {tab === "account" && <div className="settings-list">
-            <div className="setting"><div><strong>Mira ID</strong><p>新闻订阅与阅读记忆归属于此账号。</p></div><code>{maskId(snapshot.accountId)}</code></div>
+            <div className="setting"><div><strong>{snapshot.role==="owner"?"Owner":"Mira ID"}</strong><p>新闻订阅与阅读记忆归属于此账号。</p></div><code>{maskId(snapshot.accountId)}</code></div>
             <div className="setting"><div><strong>当前消费者</strong><p>当前与账号绑定；消费者管理尚未开放。</p></div><code>{maskId(snapshot.consumerId)}</code></div>
+            {snapshot.role==="owner" && <OwnerPassword preview={preview}/>}
           </div>}
         </section>}
       </div>
@@ -138,4 +142,4 @@ function App() {
     </Dialog.Root>
   </>;
 }
-createRoot(document.getElementById("management-root")!).render(<App/>);
+createRoot(document.getElementById("management-root")!).render(window.location.pathname==="/owner/login"?<OwnerLogin/>:<App/>);

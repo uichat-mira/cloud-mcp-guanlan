@@ -3,6 +3,7 @@ import {
   OAuthErrorCode,
   type AuthInfo,
 } from "@modelcontextprotocol/server";
+import { OWNER_PREFIX } from "../owner/credentials";
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { GUANLAN_REQUIRED_SCOPE, GUANLAN_WRITE_SCOPE } from "./config";
 
@@ -88,6 +89,7 @@ export function createCloudAuthVerifier(
         payload.service_id !== options.serviceId ||
         typeof payload.sub !== "string" ||
         !payload.sub.trim() ||
+        payload.sub.startsWith(OWNER_PREFIX) ||
         typeof payload.device_id !== "string" ||
         !payload.device_id.trim() ||
         typeof payload.iat !== "number" ||

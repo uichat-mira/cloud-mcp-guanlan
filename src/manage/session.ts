@@ -1,3 +1,4 @@
+import { OWNER_PREFIX } from "../owner/credentials";
 import { resolveApplicationInstance, type ApplicationEnv } from "../application/instance";
 import type { GuanlanPrincipal } from "../mcp/auth";
 import { subjectFromPrincipal } from "../subscriptions";
@@ -175,6 +176,7 @@ export async function issueManagementSessionCookie(
   const instance = resolveApplicationInstance(env);
   if (!secret || !instance) return false;
   if (
+    identity.subject.startsWith(OWNER_PREFIX) ||
     identity.issuer !== "mira:cloud-auth" ||
     identity.audience !== instance.clientId ||
     identity.appId !== instance.appId
@@ -260,6 +262,7 @@ export async function readManagementSession(
     return { ok: false, failure: "expired" };
   }
   if (
+    claims.sub.startsWith(OWNER_PREFIX) ||
     claims.appId !== instance.appId ||
     claims.aud !== instance.clientId ||
     claims.iss !== "mira:cloud-auth"

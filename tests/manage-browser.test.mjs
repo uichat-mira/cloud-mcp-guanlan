@@ -124,3 +124,63 @@ test("real browser: independent tabs, client modal, keyboard, narrow screen, saf
     server.close();
   }
 });
+
+
+test("Owner application information uses an independent tab, flat credential fields and real dialog; ordinary users have no entry", async () => {
+  const server = createPreviewServer().listen(0,"127.0.0.1");
+  await once(server,"listening");
+  let browser;
+  try {
+    browser=await chromium.launch(process.env.GUANLAN_BROWSER_CHANNEL ? {channel:process.env.GUANLAN_BROWSER_CHANNEL} : {});
+    const page=await browser.newPage({viewport:{width:390,height:844}});
+    const url="http://127.0.0.1:"+server.address().port+"/manage";
+    await page.goto(new URL("/owner/login",url).href);
+    await page.getByText("视觉预览 · 不接受真实账号或密码",{exact:true}).waitFor();
+    assert.equal(await page.getByLabel("账号",{exact:true}).isDisabled(),true);
+    assert.equal(await page.getByLabel("密码",{exact:true}).isDisabled(),true);
+    assert.equal(await page.getByRole("button",{name:"登录",exact:true}).isDisabled(),true);
+    await page.goto(url);
+    await page.getByRole("navigation",{name:"我的观澜"}).getByRole("button",{name:"应用",exact:true}).click();
+    const instance=page.getByRole("region",{name:"当前应用实例"});
+    await instance.getByText("guanlan.tomz.io",{exact:true}).waitFor();
+    assert.equal(await page.getByRole("region",{name:"当前应用实例"}).count(),1);
+    assert.equal(await page.getByRole("button",{name:/观澜 Guanlan.*管理/}).count(),0);
+    assert.equal(await instance.getByRole("button",{name:"复制",exact:true}).count(),1);
+    assert.equal(await instance.locator("img").count(),0);
+    const style=await instance.evaluate(el=>({background:getComputedStyle(el).backgroundColor,border:getComputedStyle(el).borderTopWidth,padding:getComputedStyle(el).paddingLeft}));
+    assert.deepEqual(style,{background:"rgba(0, 0, 0, 0)",border:"0px",padding:"0px"});
+    assert.equal(await instance.getByText("••••••••••••••••",{exact:true}).count(),1);
+    assert.equal(await instance.locator("button.primary").count(),0);
+    for(const width of [390,768,1127,1440]){
+      await page.setViewportSize({width,height:844});
+      const panel=await page.locator(".workspace").boundingBox(), fields=await instance.boundingBox();
+      assert.ok(Math.abs(panel.x-fields.x)<=1);
+      assert.ok(Math.abs(panel.width-fields.width)<=1);
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    }
+    await page.setViewportSize({width:390,height:844});
+    assert.equal(await instance.getByText("观澜 Guanlan",{exact:true}).count(),0);
+    assert.equal(await instance.getByText("Origin",{exact:true}).count(),1);
+    assert.equal(await instance.getByText("https://guanlan.tomz.io",{exact:true}).count(),1);
+    assert.equal(await page.getByRole("button",{name:"修改 Owner 密码",exact:true}).count(),0);
+    assert.equal(await instance.getByRole("button",{name:"轮换 AppSecret",exact:true}).count(),1);
+    await page.getByRole("button",{name:"轮换 AppSecret",exact:true}).click();
+    await page.getByRole("dialog").waitFor();
+    assert.equal(await page.getByRole("button",{name:"确认轮换"}).isDisabled(),true);
+    assert.equal(new URL(page.url()).searchParams.get("tab"),"applications");
+    await page.keyboard.press("Escape");
+    await page.getByRole("dialog").waitFor({state:"hidden"});
+    await page.getByRole("navigation",{name:"我的观澜"}).getByRole("button",{name:"账号",exact:true}).click();
+    await page.getByRole("button",{name:"修改 Owner 密码",exact:true}).click();
+    await page.getByRole("dialog",{name:"修改 Owner 密码"}).waitFor();
+    assert.equal(await page.getByRole("button",{name:"保存密码",exact:true}).isDisabled(),true);
+    await page.keyboard.press("Escape");
+    await page.getByRole("dialog").waitFor({state:"hidden"});
+    await page.route("**/manage/data",route=>route.fulfill({json:previewSnapshot}));
+    await page.reload();
+    await page.getByRole("navigation",{name:"我的观澜"}).getByRole("button",{name:"订阅",exact:true}).waitFor();
+    assert.equal(await page.getByRole("navigation",{name:"我的观澜"}).getByRole("button",{name:"应用",exact:true}).count(),0);
+    await page.getByRole("region",{name:"账号",exact:true}).waitFor();
+    assert.equal(await page.getByRole("button",{name:"修改 Owner 密码",exact:true}).count(),0);
+  } finally {await browser?.close();server.close();}
+});

@@ -40,6 +40,7 @@ async function withWorker(scriptPath, bindings, run) {
       "migrations/0002_source_leases.sql",
       "migrations/0003_guanlan_accounts.sql",
       "migrations/0004_consumer_news_state.sql",
+      "migrations/0006_owner_management.sql",
     ]) {
       const sql = await readFile(path, "utf8");
       for (const statement of sql.split(";").map(s => s.trim()).filter(Boolean)) {

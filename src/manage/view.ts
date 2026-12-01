@@ -3,6 +3,7 @@ export const managementTabs = [
   { id: "discover", label: "发现" },
   { id: "interests", label: "关注" },
   { id: "account", label: "账号" },
+  { id: "applications", label: "应用" },
 ] as const;
 
 export type ManagementTab = typeof managementTabs[number]["id"];

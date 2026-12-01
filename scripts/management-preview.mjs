@@ -35,13 +35,21 @@ export function createPreviewServer() {
     if (req.method !== "GET") {
       res.writeHead(405, { "Content-Type": "application/json" }); res.end(JSON.stringify({error:"readonly_preview", message:"预览不允许写入。"})); return;
     }
-    if (path === "/manage") {
+    if (path === "/manage" || path === "/owner/login") {
       res.setHeader("Content-Type", "text/html; charset=utf-8"); res.end(renderManagementPage()); return;
+    }
+    if (path === "/owner/session") {
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      res.setHeader("X-Guanlan-Preview", "readonly");
+      res.end(JSON.stringify({mustChange:false})); return;
+    }
+    if (path === "/owner/application") {
+      res.setHeader("Content-Type","application/json");res.end(JSON.stringify({name:"观澜 Guanlan",appId:"guanlan.tomz.io",origin:"https://guanlan.tomz.io",secret:{kind:"bootstrap",version:0,rotatedAt:null}}));return;
     }
     if (path === "/manage/data") {
       res.setHeader("Content-Type", "application/json; charset=utf-8");
       res.setHeader("X-Guanlan-Preview", "readonly");
-      res.end(JSON.stringify(previewSnapshot)); return;
+      res.end(JSON.stringify({...previewSnapshot,role:"owner"})); return;
     }
     if (path === "/") {
       res.setHeader("Content-Type", "text/html; charset=utf-8");
