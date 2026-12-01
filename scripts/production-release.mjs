@@ -14,6 +14,15 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const fail = message => { throw new Error(message); };
 const check = (value,message) => { if(!value) fail(message); };
 
+export function planManifestRevision(current,candidate) {
+  const revision=current.manifestRevision;
+  check(Number.isSafeInteger(revision)&&revision>0,"Invalid live manifest revision");
+  const normalize=value=>JSON.stringify(value,(_,v)=>v&&typeof v==="object"&&!Array.isArray(v)
+    ? Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
+  const comparable=({manifestRevision,iconUrl,...rest})=>rest;
+  return normalize(comparable(current))===normalize(comparable(candidate))?revision:revision+1;
+}
+
 export function planProduction({accountId,databaseId,settings,domains,subdomain,schedules,deployments,root=process.cwd()}) {
   check(/^[0-9a-f]{32}$/i.test(accountId??""),"Invalid Cloudflare account configuration");
   check(uuid.test(databaseId??""),"Missing/invalid GUANLAN_PROD_D1_ID");
@@ -43,6 +52,7 @@ export function planProduction({accountId,databaseId,settings,domains,subdomain,
       triggers:{crons},keep_vars:true,
       d1_databases:[{binding:"DB",database_name:worker,database_id:databaseId,migrations_dir:resolve(root,"migrations")}],
       assets:{directory:resolve(root,"dist/web")},
+      version_metadata:{binding:"GUANLAN_VERSION"},
     },
     rollbackVersion:current.versions[0].version_id,
     manifestRevision:Number(bindings.get("GUANLAN_MANIFEST_REVISION").text),
@@ -76,12 +86,22 @@ async function prepare() {
     api(scripts+"/settings"),api(base+"/workers/domains"),api(scripts+"/subdomain"),api(scripts+"/schedules"),api(scripts+"/deployments")
   ]);
   const plan=planProduction({accountId,databaseId,settings,domains,subdomain,schedules,deployments:deploymentList.deployments});
+  const response=await fetch(origin+"/.well-known/mira-application",{redirect:"error",cache:"no-store",signal:AbortSignal.timeout(12000)});
+  check(response.ok,"Live manifest unavailable during preflight");
+  const live=await response.json();
+  check(live.appId==="guanlan.tomz.io" && live.manifestRevision===plan.manifestRevision,"Live manifest does not match active binding");
+  const {applicationManifest}=await import("../dist/mcp-unit.mjs");
+  const candidate=applicationManifest({appId:"guanlan.tomz.io",origin,resource:origin+"/mcp",revision:plan.manifestRevision,clientId:origin+"/oauth-client",callback:origin+"/auth/callback"});
+  const nextRevision=planManifestRevision(live,candidate);
+  // This non-secret binding changes atomically with the Worker version, never via a separate live settings update.
+  if(nextRevision!==plan.manifestRevision) plan.config.vars={GUANLAN_MANIFEST_REVISION:String(nextRevision)};
+  candidate.manifestRevision=nextRevision;
   const backup=await api(base+"/d1/database/"+databaseId+"/time_travel/bookmark");
   check(typeof backup.bookmark==="string" && backup.bookmark.length>0,"Missing D1 rollback bookmark");
   await mkdir(directory,{recursive:true,mode:0o700});
   await writeFile(directory+"/wrangler.json",JSON.stringify(plan.config,null,2),{mode:0o600});
-  await writeFile(directory+"/anchor.json",JSON.stringify({version:plan.rollbackVersion,bookmark:backup.bookmark,revision:plan.manifestRevision}),{mode:0o600});
-  console.log("Production preflight OK; rollback anchor recorded in Actions summary.");
+  await writeFile(directory+"/anchor.json",JSON.stringify({version:plan.rollbackVersion,bookmark:backup.bookmark,revision:nextRevision,manifest:candidate}),{mode:0o600});
+  console.log("Production preflight OK; manifest revision "+plan.manifestRevision+" → "+nextRevision+"; rollback anchor recorded in Actions summary.");
   if(!plan.ownerBootstrapConfigured) console.log("Owner bootstrap secret is not configured; existing Owner login is unaffected.");
   if(process.env.GITHUB_STEP_SUMMARY) await writeFile(process.env.GITHUB_STEP_SUMMARY,
     "Previous Worker version: `"+plan.rollbackVersion+"`\n\nD1 pre-migration bookmark: `"+backup.bookmark+"`\n",{flag:"a"});
@@ -98,28 +118,56 @@ async function verifyActive() {
   return version;
 }
 
+// Retry propagation only within a bounded window; every successful attempt must
+// prove the actual response version and every unchanged critical contract.
+export async function smokeCandidate({version,manifest,get,readAsset,verifyActive:active,attempts=8,pause=()=>new Promise(r=>setTimeout(r,5000)),report=()=>{}}) {
+  const digest=bytes=>createHash("sha256").update(bytes).digest("hex");
+  for(let attempt=1;attempt<=attempts;attempt++){
+    await active(); // Never retry or roll back over another release.
+    try {
+      const h=await get("/health");
+      check(h.status===200,"Health HTTP "+h.status);
+      const health=await h.json();
+      check(health.status==="ok","Health smoke failed");
+      check(health.version===version,"HTTP Worker version has not converged");
+      const m=await get("/.well-known/mira-application");
+      check(m.status===200,"Manifest HTTP "+m.status);
+      assert.deepEqual(await m.json(),manifest,"Manifest contract failed");
+      const owner=await get("/owner/login");
+      check(owner.status===200,"Owner entry HTTP "+owner.status);
+      check((await owner.text()).includes("/guanlan-assets/management.js"),"Owner entry missing management script");
+      const manage=await get("/manage/data");
+      check(manage.status===401,"Management auth/configuration HTTP "+manage.status);
+      for(const [path,type] of [["/guanlan-assets/management.js","javascript"],["/guanlan-assets/management.css","text/css"],[new URL(manifest.iconUrl).pathname,"image/png"]]){
+        const asset=await get(path);
+        check(asset.status===200,"Asset HTTP "+asset.status+": "+path);
+        check(asset.headers.get("content-type")?.includes(type),"Asset content type mismatch: "+path);
+        check(digest(Buffer.from(await asset.arrayBuffer()))===digest(await readAsset(path)),"Asset does not match candidate: "+path);
+      }
+      const final=await get("/health");
+      check(final.status===200&&(await final.json()).version===version,"HTTP Worker version changed during smoke");
+    } catch(error) {
+      // Assertion diff may contain manifest values; log only the bounded reason.
+      const reason=error instanceof assert.AssertionError?"Manifest contract failed":error instanceof Error?error.message:"Smoke failed";
+      report("Smoke attempt "+attempt+"/"+attempts+": "+reason);
+      if(attempt===attempts) fail(reason);
+      await pause();
+      continue;
+    }
+    await active();
+    return;
+  }
+}
+
 async function smoke() {
   const version=await verifyActive();
   const anchor=JSON.parse(await readFile(directory+"/anchor.json","utf8"));
-  const get=path=>fetch(origin+path,{redirect:"manual",cache:"no-store",signal:AbortSignal.timeout(12000)});
-  const h=await get("/health");
-  check(h.status===200 && (await h.json()).status==="ok","Health smoke failed");
-  const m=await get("/.well-known/mira-application");
-  check(m.status===200,"Manifest unavailable");
-  const manifest=await m.json();
-  check(manifest.appId==="guanlan.tomz.io" && manifest.manifestRevision===anchor.revision &&
-    manifest.services?.some(s=>s.serviceId==="news" && s.protocol?.version==="2026-07-28" && s.resource===origin+"/mcp"),"Manifest contract failed");
-  const owner=await get("/owner/login");
-  check(owner.status===200 && (await owner.text()).includes("/guanlan-assets/management.js"),"Owner entry unavailable");
-  const manage=await get("/manage/data");
-  check(manage.status===401,"Management auth/configuration smoke failed");
-  const asset=await get("/guanlan-assets/management.js");
-  check(asset.status===200,"Management asset unavailable");
-  const digest=bytes=>createHash("sha256").update(bytes).digest("hex");
-  assert.equal(digest(Buffer.from(await asset.arrayBuffer())),digest(await readFile("dist/web/guanlan-assets/management.js")),"Active asset does not match candidate build");
+  await smokeCandidate({version,manifest:anchor.manifest,verifyActive,report:console.log,
+    get:path=>fetch(origin+path,{redirect:"manual",cache:"no-store",signal:AbortSignal.timeout(12000)}),
+    readAsset:path=>readFile("dist/web"+path)});
   console.log("Production smoke OK: "+version);
   if(process.env.GITHUB_STEP_SUMMARY) await writeFile(process.env.GITHUB_STEP_SUMMARY,
-    "\nActive Worker version: `"+version+"` · health, manifest, Owner entry, auth denial and asset digest verified.\n",{flag:"a"});
+    "\nActive Worker version: \`"+version+"\` · exact HTTP version, health, manifest, Owner entry, auth denial and asset digests verified.\n",{flag:"a"});
 }
 
 if(process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1])).href) {

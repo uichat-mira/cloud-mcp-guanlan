@@ -8,7 +8,7 @@
 
 ## 产品与架构真相
 
-**[产品与服务设计 v1](docs/product-design.md)** 是产品边界的单一真相源。当前身份与协议切换以 **[GLN-015 工程合同](docs/engineering/gln-015-registration-receiver.md)** 与 [Issue #28](https://github.com/uichat-mira/cloud-mcp-guanlan/issues/28) 为准；Guanlan 自有管理面以 **[GLN-016 Web 管理合同](docs/engineering/gln-016-web-management.md)** 与 [Issue #34](https://github.com/uichat-mira/cloud-mcp-guanlan/issues/34) 为准。正式 Web 品牌资产见 **[观澜 Guanlan Web 品牌物料](docs/branding/guanlan/README.md)**；首页、Mira ID OAuth 结果页、`/manage` 与 `/brand` 共用同一套品牌语义。
+**[产品与服务设计 v1](docs/product-design.md)** 是产品边界的单一真相源。当前身份与协议切换以 **[GLN-015 工程合同](docs/engineering/gln-015-registration-receiver.md)** 与 [Issue #28](https://github.com/uichat-mira/cloud-mcp-guanlan/issues/28) 为准；Guanlan 自有管理面以 **[GLN-016 Web 管理合同](docs/engineering/gln-016-web-management.md)** 与 [Issue #34](https://github.com/uichat-mira/cloud-mcp-guanlan/issues/34) 为准。正式 Web 品牌资产见 **[观澜 Guanlan Web 品牌物料](docs/branding/guanlan/README.md)**；首页、Mira ID OAuth 结果页与 `/manage` 共用同一套品牌语义；品牌资产公开，内部物料预览不部署。
 
 当前链路：
 
@@ -50,7 +50,7 @@ Cloudflare Workers + D1 仍是当前首选运行形态，但**是否长期留在
 一次性配置：
 - GitHub Actions 复用组织 Secrets `CLOUDFLARE_ACCOUNT_ID` 与 `CLOUDFLARE_API_TOKEN`，仓库 Variable `GUANLAN_PROD_D1_ID` 指向现有正式 D1 UUID；Production Environment 限制 prod 分支。
 - 正式 Worker 需已有正确 APP_ID、digest、manifest revision、resource URL、Mira ID issuer/JWKS 与独立稳定的高熵 `GUANLAN_WEB_SESSION_SECRET`（Worker secret，43–128 位 base64url）。Owner 首次登录还需独立 `GUANLAN_OWNER_INITIAL_PASSWORD`（12–200 字符），不得使用默认或本地密码；部署不自动轮换凭据。
-- 发布保留现有 Cron 状态（当前关闭），不擅自开启采集；允许后续明确配置每五分钟 Cron。预检检查现有域名、数据库、绑定与活动版本。失败不继续发布；T5 失败回滚 Worker 代码，D1 增量迁移不会自动反向删除。版本和 D1 Time Travel bookmark 记录于 Actions summary。真实账号登录与免费容量须另行验收。
+- 发布保留现有 Cron 状态（当前关闭），不擅自开启采集；允许后续明确配置每五分钟 Cron。预检检查现有域名、数据库、绑定与活动版本。失败不继续发布；T5 失败回滚 Worker 代码，D1 增量迁移不会自动反向删除。版本和 D1 Time Travel bookmark 记录于 Actions summary。GLN-019：发布预检比较当前线上 Manifest 与候选声明（排除修订号与顶层 iconUrl）；其他字段改变则新 Worker 版本原子递增修订，发布后由所有者正常刷新 Mira ID 登记。T5 通过 Worker version metadata 验证实际 HTTP 版本、完整 Manifest、管理员入口、权限拒绝和静态资产摘要；有界重试传播，失败仍回滚。真实账号登录与免费容量须另行验收。
 
 ## 工程状态
 

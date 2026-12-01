@@ -31,7 +31,7 @@ import {
   type McpRuntimeResult,
 } from "./mcp/runtime";
 
-export type GuanlanEnv = PocEnv & McpEnv & ApplicationEnv & ManagementEnv;
+export type GuanlanEnv = PocEnv & McpEnv & ApplicationEnv & ManagementEnv & { GUANLAN_VERSION?: WorkerVersionMetadata };
 export type McpRuntimeResolver = (env: GuanlanEnv) => McpRuntimeResult;
 
 export function createApp(
@@ -57,7 +57,8 @@ export function createApp(
       product: "观澜 Guanlan",
       status: "ok",
       publicApi: false,
-    }));
+      ...(c.env.GUANLAN_VERSION ? { version: c.env.GUANLAN_VERSION.id } : {}),
+    }, 200, { "cache-control": "no-store" }));
 
   app.all(APPLICATION_MANIFEST_PATH, async c => {
     const response = await handleApplicationRequest(c.req.raw, c.env);
