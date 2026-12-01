@@ -34,7 +34,7 @@ function App() {
   function report(error: unknown, target: (message: string) => void) {
     if (error instanceof ManagementApiError && error.status === 401) {
       setExpired(true); setSnapshot(null); setModal(null);
-      setError("会话已失效，请重新通过 Mira ID 登录。");
+      setError("会话已失效，请返回首页重新登录。");
     } else target(errorMessage(error));
   }
 
@@ -100,7 +100,7 @@ function App() {
     {preview && <div className="preview-banner">视觉预览 · 示例数据 · 不连接真实账户或数据库 · 表单不可提交</div>}
     <main className="manage-shell manage-layout">
       <header className="manage-top"><a className="manage-brand" href="/"><img src="/brand/icon/icon-120.png" alt=""/><span>观澜 <small>Guanlan</small></span></a>
-        <AccountMenu label={snapshot?.role==="owner"?"Owner":"Mira ID"} disabled={busy || preview || expired || loading || !snapshot} onAccount={() => selectTab("account")} onLogout={() => void signOut()}/>
+        <AccountMenu label={snapshot?.role==="owner"?"管理员":"Mira ID"} disabled={busy || preview || expired || loading || !snapshot} onAccount={() => selectTab("account")} onLogout={() => void signOut()}/>
       </header>
       <nav className="manage-nav" aria-label="我的观澜">{managementTabs.filter(item=>item.id!=="applications"||snapshot?.role==="owner").map(item =>
         <button key={item.id} aria-current={tab === item.id ? "page" : undefined} onClick={() => selectTab(item.id)}>{item.label}</button>
@@ -118,7 +118,7 @@ function App() {
           {tab === "interests" && <><div className="interests">{snapshot.interests.length ? snapshot.interests.map((item, i) => <span className="interest" key={i}>{item.value}<small>{originLabel(item.origin)}</small></span>) : "暂无关注点"}</div><p className="effective">编辑尚未开放。</p></>}
           {tab === "applications" && snapshot.role==="owner" && <Applications preview={preview}/>}
           {tab === "account" && <div className="settings-list">
-            <div className="setting"><div><strong>{snapshot.role==="owner"?"Owner":"Mira ID"}</strong><p>新闻订阅与阅读记忆归属于此账号。</p></div><code>{maskId(snapshot.accountId)}</code></div>
+            <div className="setting"><div><strong>{snapshot.role==="owner"?"管理员":"Mira ID"}</strong><p>新闻订阅与阅读记忆归属于此账号。</p></div><code>{maskId(snapshot.accountId)}</code></div>
             <div className="setting"><div><strong>当前消费者</strong><p>当前与账号绑定；消费者管理尚未开放。</p></div><code>{maskId(snapshot.consumerId)}</code></div>
             {snapshot.role==="owner" && <OwnerPassword preview={preview}/>}
           </div>}

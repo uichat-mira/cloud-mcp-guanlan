@@ -137,9 +137,12 @@ test("Owner application information uses an independent tab, flat credential fie
     browser=await chromium.launch(process.env.GUANLAN_BROWSER_CHANNEL ? {channel:process.env.GUANLAN_BROWSER_CHANNEL} : {});
     const page=await browser.newPage({viewport:{width:390,height:844}});
     const url="http://127.0.0.1:"+server.address().port+"/manage";
-    await page.goto(new URL("/owner/login",url).href);
+    await page.goto(new URL("/",url).href);
+    await page.getByRole("link",{name:"管理员登录",exact:true}).click();
     await page.getByText("视觉预览 · 不接受真实账号或密码",{exact:true}).waitFor();
     assert.equal(await page.getByLabel("账号",{exact:true}).isDisabled(),true);
+    assert.equal(await page.getByLabel("账号",{exact:true}).inputValue(),"admin");
+    await page.getByText("管理当前观澜实例。首次登录请使用部署时设置的管理员初始密码。",{exact:true}).waitFor();
     assert.equal(await page.getByLabel("密码",{exact:true}).isDisabled(),true);
     assert.equal(await page.getByRole("button",{name:"登录",exact:true}).isDisabled(),true);
     await page.goto(url);
@@ -154,6 +157,7 @@ test("Owner application information uses an independent tab, flat credential fie
     assert.deepEqual(style,{background:"rgba(0, 0, 0, 0)",border:"0px",padding:"0px"});
     assert.equal(await instance.getByText("••••••••••••••••",{exact:true}).count(),1);
     assert.equal(await instance.locator("button.primary").count(),0);
+    await instance.getByText("当前为部署初始密钥，明文不可恢复。如未保存，请轮换并复制新密钥。",{exact:true}).waitFor();
     for(const width of [390,768,1127,1440]){
       await page.setViewportSize({width,height:844});
       const panel=await page.locator(".workspace").boundingBox(), fields=await instance.boundingBox();
@@ -165,7 +169,7 @@ test("Owner application information uses an independent tab, flat credential fie
     assert.equal(await instance.getByText("观澜 Guanlan",{exact:true}).count(),0);
     assert.equal(await instance.getByText("Origin",{exact:true}).count(),1);
     assert.equal(await instance.getByText("https://guanlan.tomz.io",{exact:true}).count(),1);
-    assert.equal(await page.getByRole("button",{name:"修改 Owner 密码",exact:true}).count(),0);
+    assert.equal(await page.getByRole("button",{name:"修改管理员密码",exact:true}).count(),0);
     assert.equal(await instance.getByRole("button",{name:"轮换 AppSecret",exact:true}).count(),1);
     await page.getByRole("button",{name:"轮换 AppSecret",exact:true}).click();
     await page.getByRole("dialog").waitFor();
@@ -174,8 +178,8 @@ test("Owner application information uses an independent tab, flat credential fie
     await page.keyboard.press("Escape");
     await page.getByRole("dialog").waitFor({state:"hidden"});
     await page.getByRole("navigation",{name:"我的观澜"}).getByRole("button",{name:"账号",exact:true}).click();
-    await page.getByRole("button",{name:"修改 Owner 密码",exact:true}).click();
-    await page.getByRole("dialog",{name:"修改 Owner 密码"}).waitFor();
+    await page.getByRole("button",{name:"修改管理员密码",exact:true}).click();
+    await page.getByRole("dialog",{name:"修改管理员密码"}).waitFor();
     assert.equal(await page.getByRole("button",{name:"保存密码",exact:true}).isDisabled(),true);
     await page.keyboard.press("Escape");
     await page.getByRole("dialog").waitFor({state:"hidden"});
@@ -184,6 +188,6 @@ test("Owner application information uses an independent tab, flat credential fie
     await page.getByRole("navigation",{name:"我的观澜"}).getByRole("button",{name:"订阅",exact:true}).waitFor();
     assert.equal(await page.getByRole("navigation",{name:"我的观澜"}).getByRole("button",{name:"应用",exact:true}).count(),0);
     await page.getByRole("region",{name:"账号",exact:true}).waitFor();
-    assert.equal(await page.getByRole("button",{name:"修改 Owner 密码",exact:true}).count(),0);
+    assert.equal(await page.getByRole("button",{name:"修改管理员密码",exact:true}).count(),0);
   } finally {await browser?.close();server.close();}
 });
