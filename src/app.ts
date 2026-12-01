@@ -2,15 +2,12 @@ import { Hono } from "hono";
 import { handleOwnerRequest,ownerPaths } from "./owner/routes";
 import { clearOwnerSession } from "./owner/credentials";
 import { currentSecret } from "./owner/secret";
-import {
-  guanlanBrandAsset,
-  renderGuanlanBrandPage,
-  renderGuanlanHomePage,
-} from "./brand";
+import { renderGuanlanHomePage } from "./brand";
 import {
   APPLICATION_MANIFEST_PATH,
   APPLICATION_VERIFY_PATH,
   handleApplicationRequest,
+  resolveApplicationInstance,
   type ApplicationEnv,
 } from "./application/instance";
 import {
@@ -49,36 +46,10 @@ export function createApp(
   const app = new Hono<{ Bindings: GuanlanEnv }>();
 
   app.get("/", c =>
-    c.html(renderGuanlanHomePage(), 200, {
+    c.html(renderGuanlanHomePage(resolveApplicationInstance(c.env)?.origin), 200, {
       "cache-control": "public, max-age=300",
       "x-content-type-options": "nosniff",
     }));
-
-  app.get("/brand", c =>
-    c.html(renderGuanlanBrandPage(), 200, {
-      "cache-control": "public, max-age=300",
-      "x-content-type-options": "nosniff",
-    }));
-
-  app.get("/favicon.svg", c => {
-    const asset = guanlanBrandAsset("guanlan-mark.svg")!;
-    return c.body(asset.body, 200, {
-      "content-type": asset.contentType,
-      "cache-control": "public, max-age=86400",
-      "x-content-type-options": "nosniff",
-    });
-  });
-
-  app.get("/brand/:asset", c => {
-    const asset = guanlanBrandAsset(c.req.param("asset"));
-    if (!asset) return c.json({ error: "not_found" }, 404);
-    return c.body(asset.body, 200, {
-      "content-type": asset.contentType,
-      "cache-control": "public, max-age=86400",
-      "content-disposition": `inline; filename="${asset.filename}"`,
-      "x-content-type-options": "nosniff",
-    });
-  });
 
   app.get("/health", c =>
     c.json({

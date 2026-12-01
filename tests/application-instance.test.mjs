@@ -27,6 +27,7 @@ test("Guanlan publishes one Mira ID V1 application with one standard MCP news se
   assert.equal(manifest.projectId, "guanlan");
   assert.equal(manifest.name, "观澜 Guanlan");
   assert.equal(manifest.homeUrl, "https://guanlan.example/");
+  assert.equal(manifest.iconUrl, "https://guanlan.example/brand/icon/icon-120.png");
   assert.equal(manifest.manifestRevision, 1);
   assert.equal(manifest.oauth.clientId, "https://guanlan.example/oauth-client");
   assert.deepEqual(

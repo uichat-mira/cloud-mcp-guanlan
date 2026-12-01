@@ -31,7 +31,7 @@ export function OwnerLogin(){
       else {const r=await loginOwner(login,password);if(r.data.mustChange){setMode("change");setPassword("");}else window.location.replace("/manage");}
     }catch(e){setError(message(e));}finally{setBusy(false);setPassword("");setNext("");}
   }
-  return <>{preview&&<div className="preview-banner">视觉预览 · 不接受真实账号或密码</div>}<main className="manage-shell"><header className="manage-top"><a className="manage-brand" href="/"><img src="/favicon.svg" alt=""/><span>观澜</span></a><a href={preview?"/manage":"/auth/start"}>{preview?"返回预览":"Mira ID 登录"}</a></header>
+  return <>{preview&&<div className="preview-banner">视觉预览 · 不接受真实账号或密码</div>}<main className="manage-shell"><header className="manage-top"><a className="manage-brand" href="/"><img src="/brand/icon/icon-120.png" alt=""/><span>观澜</span></a><a href={preview?"/manage":"/auth/start"}>{preview?"返回预览":"Mira ID 登录"}</a></header>
     <div className="owner-login"><h2>{mode==="login"?"Owner 登录":"设置新密码"}</h2>
       {mode==="change"&&<p className="effective">首次登录必须修改初始密码。</p>}
       <form className="owner-form" onSubmit={e=>void submit(e)}>
