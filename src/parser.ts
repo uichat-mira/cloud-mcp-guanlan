@@ -101,3 +101,49 @@ export function parseWithFastXml(input: string, source: string): NewsCandidate[]
   }
   throw new Error("Unsupported RSS/Atom XML");
 }
+
+
+/** Recover only complete feed entries from a byte-bounded XML prefix.
+ * Never infer a closing item from CDATA, comments or quoted attributes.
+ * The existing parser still owns normalization and the 40-item limit.
+ */
+export function parseTruncatedFeed(input: string, source: string): NewsCandidate[] {
+  const stack: string[] = [];
+  let cut = 0, closing = "", complete = 0, pos = 0;
+  const tag = /<(\/?)([A-Za-z_][\w.:-]*)(?:[^"'<>]|"[^"]*"|'[^']*')*>/y;
+  while (pos < input.length) {
+    const start = input.indexOf("<", pos);
+    if (start < 0) break;
+    const special = input.startsWith("<!--",start) ? "-->" :
+      input.startsWith("<![CDATA[",start) ? "]]>" :
+      input.startsWith("<?",start) ? "?>" : null;
+    if (special) {
+      const end = input.indexOf(special,start + (special === "]]>" ? 9 : special === "-->" ? 4 : 2));
+      if (end < 0) break;
+      pos = end + special.length;
+      continue;
+    }
+    // Do not recover from unsupported declarations or malformed markup.
+    if (input.startsWith("<!",start)) throw new Error("invalid_source");
+    tag.lastIndex = start;
+    const token = tag.exec(input);
+    if (!token) break;
+    pos = tag.lastIndex;
+    const name = token[2]!;
+    if (token[1]) {
+      if (stack.pop() !== name || !/^<\/[\w.:-]+\s*>$/.test(token[0])) throw new Error("invalid_source");
+      const parent = stack.join("/");
+      if ((name === "item" && (parent === "rss/channel" || parent === "rdf:RDF")) ||
+          (name === "entry" && parent === "feed")) {
+        cut = pos;
+        closing = stack.slice().reverse().map(n => "</" + n + ">").join("");
+        if (++complete >= MAX_ITEMS) break;
+      }
+    } else if (!token[0].endsWith("/>")) {
+      stack.push(name);
+      if (stack.length > 128) throw new Error("invalid_source");
+      if (stack.length === 1 && !["rss","feed","rdf:RDF"].includes(name)) throw new Error("invalid_source");
+    }
+  }
+  return cut ? parseWithFastXml(input.slice(0,cut) + closing,source) : [];
+}

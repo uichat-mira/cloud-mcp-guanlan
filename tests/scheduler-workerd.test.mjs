@@ -152,7 +152,7 @@ test("D1 commit failure is not misclassified as feed HTTP failure; transaction r
 });
 test("oversized feed and malformed response fail safely, preserving next eligible source",async()=>{
   await withWorker(async req=>{
-    if(feedIdFor(req)==="feed-a")return new Response("too large",{headers:{"content-length":"190000"}});
+    if(feedIdFor(req)==="feed-a")return new Response("x".repeat(1_100_000));
     if(feedIdFor(req)==="feed-b")return new Response("<html>not a feed</html>");
     return new Response(rss(1));
   },async({db,worker})=>{

@@ -51,10 +51,10 @@ export default {
         const text=await fetchLimited(SOURCE_URL,req=>
           env.TEST_FEED_FETCHER ? env.TEST_FEED_FETCHER.fetch(req) : fetch(req));
         if (mode === "parse") {
-          articles=parseWithFastXml(text,SOURCE_URL).length;
+          articles=parseWithFastXml(text.text,SOURCE_URL).length;
           if (!articles) throw new Error("empty_feed");
         } else {
-          articles=text.length; // number of UTF-16 code units, not article count
+          articles=text.text.length; // number of UTF-16 code units, not article count
         }
       }
       success=true;

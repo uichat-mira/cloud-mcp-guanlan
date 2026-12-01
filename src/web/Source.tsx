@@ -9,6 +9,7 @@ export function originLabel(origin: string | null): string {
 function status(source: ManagementSource) {
   if (!source.registered) return { label: "尚未加入采集库", klass: "" };
   if (source.lastStatus === "succeeded") return { label: "采集正常", klass: "good" };
+  if (source.lastStatus === "partial") return { label: "部分采集", klass: "" };
   if (source.lastStatus === "failed") return { label: "采集异常", klass: "bad" };
   return { label: "等待首次采集", klass: "" };
 }
@@ -44,7 +45,7 @@ function collectionError(code: string | null) {
   if (!code) return "—";
   if (/^feed_http_[0-9]{3}$/.test(code)) return "上游返回 HTTP " + code.slice(-3);
   const messages: Record<string, string> = {
-    feed_too_large: "响应超过采集大小上限",
+    feed_too_large: "响应达到大小上限，未取得完整有效新闻",
     fetch_timeout: "连接或读取超时",
     empty_body: "上游响应为空",
     empty_feed: "未解析出可入库新闻",
@@ -66,6 +67,7 @@ export function HealthDetails({ source }: { source: ManagementSource }) {
     ["最近错误", source.lastError ? <>{collectionError(source.lastError)} <small>({source.lastError})</small></> : "—"],
   ];
   return <><p className="modal-description"><SourceStatus source={source}/> · 平台实际采集状态</p>
+    {source.lastStatus === "partial" && <p className="effective">响应达到 1 MiB 上限，仅保留完整新闻；不代表已同步全部内容。</p>}
     <div className="source-meta">{fields.map(([label, value]) => <div className="meta" key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>
   </>;
 }

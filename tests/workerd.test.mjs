@@ -77,11 +77,21 @@ test("HTTP error is preserved on source without destroying saved news",async()=>
   assert.equal((await db.prepare("SELECT count(*) AS n FROM poc_news").first()).n,1);
  });
 });
-test("oversized feed is rejected; no partial write",async()=>{
- await withWorker(async()=>new Response(rss(1),{headers:{"content-length":"200000"}}),async({mf,db})=>{
+test("oversized valid feed commits complete articles and schedules normally; repeat is idempotent",async()=>{
+ const body=rss(2).replace("</channel></rss>","")+"<item><title>Incomplete</title><link>https://example.com/incomplete</link><description>"+"x".repeat(1_100_000)+"</description></item></channel></rss>";
+ await withWorker(async()=>new Response(body),async({mf,db})=>{
   await seed(db);
-  await (await mf.getWorker()).scheduled({cron:"*/5 * * * *",scheduledTime:now});
-  assert.match((await db.prepare("SELECT last_error FROM poc_sources WHERE id='feed1'").first()).last_error,/feed_too_large/);
-  assert.equal((await db.prepare("SELECT count(*) AS n FROM poc_news").first()).n,0);
+  const worker=await mf.getWorker();
+  await worker.scheduled({cron:"*/5 * * * *",scheduledTime:now});
+  const state=await db.prepare("SELECT last_status,last_error,retry_count,lease_token,due_at FROM poc_sources WHERE id='feed1'").first();
+  assert.equal(state.last_status,"partial");
+  assert.equal(state.last_error,null);
+  assert.equal(state.retry_count,0);
+  assert.equal(state.lease_token,null);
+  assert.ok(Date.parse(state.due_at)>Date.now());
+  assert.equal((await db.prepare("SELECT count(*) AS n FROM poc_news").first()).n,2);
+  await db.prepare("UPDATE poc_sources SET due_at=? WHERE id='feed1'").bind(new Date(Date.now()-1000).toISOString()).run();
+  await worker.scheduled({cron:"*/5 * * * *",scheduledTime:now});
+  assert.equal((await db.prepare("SELECT count(*) AS n FROM poc_news").first()).n,2);
  });
 });

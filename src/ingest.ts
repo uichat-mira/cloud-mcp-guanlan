@@ -1,4 +1,4 @@
-import { parseWithFastXml } from "./parser";
+import { parseWithFastXml, parseTruncatedFeed } from "./parser";
 import {
   INVOCATION_WALL_BUDGET_MS, LEASE_MS, MAX_FEED_BYTES,
   MAX_SOURCES_PER_INVOCATION, SOURCE_TIMEOUT_MS, nextFailureAt, nextSuccessAt
@@ -9,7 +9,7 @@ type Source = { id: string; url: string; interval_hours: number; retry_count: nu
 type Binding = { fetch(request: Request): Promise<Response> };
 export type PocEnv = { DB: D1Database; TEST_FEED_FETCHER?: Binding };
 export type CollectOutcome = {
-  processed: number; inserted: number; errors: number;
+  processed: number; inserted: number; errors: number; partial: number;
   leaseConflicts: number; recovered: number; retries: number;
   backlog: number; oldestOverdueSeconds: number;
   durationMs: number; cpuMs: null;
@@ -62,16 +62,15 @@ export type FetchLimitedOptions = {
  * Order matters: the shared `evaluateSourceUrl` policy runs before any Request
  * is constructed, so an unapproved or unsafe source never reaches the network.
  * The approved canonical URL is fetched with `redirect: "manual"` (3xx is an
- * error, never followed), and the body is bounded both by the declared
- * Content-Length and by a real streamed byte count, so a missing or lying
- * header cannot bypass the limit. A single wall deadline covers headers and
+ * error, never followed). The decoded stream is bounded by actual bytes,
+ * regardless of Content-Length or compression. A single deadline covers headers and
  * body; a stalled response is aborted and the reader is cancelled.
  */
 export async function fetchLimited(
   urlString:string,
   fetcher:(req:Request)=>Promise<Response>,
   options:FetchLimitedOptions = {}
-):Promise<string> {
+):Promise<{text:string;truncated:boolean}> {
   const decision = evaluateSourceUrl(urlString);
   if (!decision.ok) throw new Error(decision.reason);
 
@@ -87,29 +86,31 @@ export async function fetchLimited(
   const response = await withDeadline(fetcher(request), timeoutMs);
   if (response.status >= 300 && response.status < 400) throw new Error("unsupported_redirect");
   if (!response.ok) throw new Error("feed_http_" + response.status);
-  const declaredLength = response.headers.get("content-length");
-  // An absent or non-numeric header is not trusted; the streamed count below
-  // remains the authoritative limit either way.
-  if (declaredLength !== null && Number(declaredLength) > MAX_FEED_BYTES) throw new Error("feed_too_large");
   if (!response.body) throw new Error("empty_body");
   const reader = response.body.getReader();
   const chunks:Uint8Array[] = [];
-  let total = 0;
+  let total = 0, truncated = false;
   try {
     while(true) {
       const remaining = deadline - Date.now();
       if (remaining <= 0) throw new Error(FETCH_TIMEOUT);
       const {done,value} = await withDeadline(reader.read(), remaining);
       if (done) break;
+      const available = MAX_FEED_BYTES - total;
+      if (value.byteLength > available) {
+        if (available > 0) chunks.push(value.slice(0,available));
+        total += available;
+        truncated = true;
+        break;
+      }
       total += value.byteLength;
-      if (total > MAX_FEED_BYTES) throw new Error("feed_too_large");
       chunks.push(value);
     }
   } finally { await reader.cancel().catch(()=>undefined); }
   const bytes = new Uint8Array(total);
   let cursor = 0;
   for (const chunk of chunks) { bytes.set(chunk,cursor); cursor += chunk.byteLength; }
-  return new TextDecoder().decode(bytes);
+  return {text:new TextDecoder().decode(bytes),truncated};
 }
 
 // One SQLite UPDATE is both the eligibility check and the claim. No
@@ -129,7 +130,7 @@ async function claimDue(db:D1Database, now:number):Promise<Source|null> {
   return claimed ?? null;
 }
 
-async function persistSuccess(env:PocEnv, source:Source, now:number, news:ReturnType<typeof parseWithFastXml>):Promise<{inserted:number;lost:boolean}> {
+async function persistSuccess(env:PocEnv, source:Source, now:number, news:ReturnType<typeof parseWithFastXml>,truncated:boolean):Promise<{inserted:number;lost:boolean}> {
   const stamp=iso(now);
   // One D1 batch is a transaction. Every insert requires current lease
   // ownership; even a delayed former holder cannot publish its old result.
@@ -153,10 +154,10 @@ async function persistSuccess(env:PocEnv, source:Source, now:number, news:Return
     `).bind(source.id,stamp,batchItems,source.id,source.lease_token,stamp),
     env.DB.prepare(`
       UPDATE poc_sources SET
-        due_at=?,last_status='succeeded',last_error=NULL,last_checked_at=?,
+        due_at=?,last_status=?,last_error=NULL,last_checked_at=?,
         retry_count=0,lease_token=NULL,lease_expires_at=NULL
       WHERE id=? AND lease_token=? AND lease_expires_at > ?
-    `).bind(nextSuccessAt(now,source.interval_hours),stamp,source.id,source.lease_token,stamp)
+    `).bind(nextSuccessAt(now,source.interval_hours),truncated?"partial":"succeeded",stamp,source.id,source.lease_token,stamp)
   ];
   const result=await env.DB.batch(statements);
   const released=result[result.length-1]?.meta?.changes;
@@ -180,7 +181,7 @@ export async function collectDue(env:PocEnv,_scheduledTime:number):Promise<Colle
   // Cron delivery can be delayed; lease ownership and next-due timestamps
   // must always use actual wall time to prevent immediately expired claims.
   const actualNow=()=>Date.now();
-  let processed=0,inserted=0,errors=0,leaseConflicts=0,recovered=0,retries=0;
+  let processed=0,inserted=0,errors=0,partial=0,leaseConflicts=0,recovered=0,retries=0;
   for(let i=0;i<MAX_SOURCES_PER_INVOCATION;i++) {
     if(Date.now()-wallStart >= INVOCATION_WALL_BUDGET_MS) break;
     const source=await claimDue(env.DB,actualNow());
@@ -188,10 +189,12 @@ export async function collectDue(env:PocEnv,_scheduledTime:number):Promise<Colle
     if(source.retry_count>0) retries++;
     processed++;
     let news:ReturnType<typeof parseWithFastXml>;
+    let truncated=false;
     try {
       const xml=await fetchLimited(source.url,req=>env.TEST_FEED_FETCHER?env.TEST_FEED_FETCHER.fetch(req):fetch(req));
-      news=parseWithFastXml(xml,source.url);
-      if(!news.length) throw new Error("empty_feed");
+      truncated=xml.truncated;
+      news=truncated?parseTruncatedFeed(xml.text,source.url):parseWithFastXml(xml.text,source.url);
+      if(!news.length) throw new Error(truncated?"feed_too_large":"empty_feed");
     } catch(error) {
       const ok=await persistFailure(env,source,actualNow(),error);
       if(!ok) {leaseConflicts++;continue;}
@@ -200,9 +203,10 @@ export async function collectDue(env:PocEnv,_scheduledTime:number):Promise<Colle
     }
     // Persistence failures propagate and preserve the lease for expiry/retry:
     // they are not reclassified as upstream fetch errors.
-    const result=await persistSuccess(env,source,actualNow(),news);
+    const result=await persistSuccess(env,source,actualNow(),news,truncated);
     if(result.lost) {leaseConflicts++;continue;}
     inserted+=result.inserted;
+    if(truncated) partial++;
     if(source.retry_count>0) recovered++;
   }
   const now=actualNow();
@@ -211,7 +215,7 @@ export async function collectDue(env:PocEnv,_scheduledTime:number):Promise<Colle
     WHERE due_at <= ? AND (lease_expires_at IS NULL OR lease_expires_at <= ?)
   `).bind(iso(now),iso(now)).first<{n:number;oldest:string|null}>();
   return {
-    processed, inserted, errors, leaseConflicts, recovered, retries,
+    processed, inserted, errors, partial, leaseConflicts, recovered, retries,
     backlog:pending?.n??0,
     oldestOverdueSeconds:pending?.oldest?Math.max(0,Math.floor((now-Date.parse(pending.oldest))/1000)):0,
     durationMs:Date.now()-wallStart,

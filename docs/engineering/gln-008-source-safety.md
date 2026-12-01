@@ -58,14 +58,16 @@
 | 上游行为 | 结果 | 安全错误码 |
 | --- | --- | --- |
 | 301/302/307/308 | 不跟随；`Location` 不会被请求 | `unsupported_redirect` |
-| `Content-Length` 声明超过 128 KiB | 读取正文前拒绝 | `feed_too_large` |
-| 无 `Content-Length` 但流式正文超过 128 KiB | 读取过程中拒绝并取消 reader | `feed_too_large` |
-| 声明长度小于实际流式字节（伪造/截断之外的异常） | 以真实流式字节数为准 | `feed_too_large` |
+| `Content-Length` 声明超过 1 MiB | 不仅凭声明拒绝，按实际解压后流式字节预算读取 | — |
+| 实际流式正文超过 1 MiB | 取消 reader；恢复完整 RSS/Atom/RDF 条目，最多 40 条，部分采集按正常周期调度 | 有有效新闻时无错误；否则 `feed_too_large` |
+| 声明长度与实际流式字节不符 | 以实际字节数为准，不依赖声明 | 同上 |
 | 慢响应头或慢正文超过 8s 总预算 | 中止并取消 reader | `fetch_timeout` |
 | 非 2xx | 只记录状态码 | `feed_http_<status>` |
 | 空正文 / 空 Feed / 解析失败 | 拒绝且不写新闻 | `empty_body` / `empty_feed` / `fetch_or_parse_error` |
 
 > 说明：真实 HTTP 传输会按 `Content-Length` 截断/分帧，因此「声明很小、实际很大」在 T3 传输层不可复现；T1 用注入的 `Response` 覆盖了该情形，T3 覆盖「无长度超量」「声明超量」「超时」「重定向」。两端都只把安全枚举写入 D1。
+
+2026-12-01 维护者裁决（PR #38）：响应上限改为 1 MiB，超限不丢弃已经完整取得的新闻；成功恢复时 `last_status=partial`、`last_error=NULL`，不触发失败退避，不声称整份 Feed 已同步。未完成条目不入库。URL 去重与原有事务保护保持不变。此容错不等于完整增量游标或不漏报保证，生产 CPU 仍需实测。
 
 ## 4. 批准白名单与变更流程
 

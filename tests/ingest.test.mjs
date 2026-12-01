@@ -24,7 +24,7 @@ test("an approved feed is fetched once, with manual redirects and the canonical 
     seen.push(request);
     return new Response(body, { headers: { "content-type": "application/rss+xml" } });
   });
-  assert.equal(text, body);
+  assert.deepEqual(text, {text:body,truncated:false});
   assert.equal(seen.length, 1);
   assert.equal(seen[0].url, APPROVED);
   assert.equal(seen[0].redirect, "manual");
@@ -86,46 +86,31 @@ test("upstream HTTP errors are classified without response content", async () =>
   }
 });
 
-test("a declared Content-Length over the limit is rejected", async () => {
-  await assert.rejects(
-    fetchLimited(APPROVED, async () => new Response(rss(1), { headers: { "content-length": "200000" } })),
-    error => error.message === "feed_too_large",
-  );
+test("declared length alone does not reject a complete bounded feed", async () => {
+  const body=rss(1);
+  const got=await fetchLimited(APPROVED,async()=>new Response(body,{headers:{"content-length":"2000000"}}));
+  assert.deepEqual(got,{text:body,truncated:false});
 });
-
-test("a missing Content-Length is still bounded by the streamed byte count", async () => {
-  await assert.rejects(
-    fetchLimited(APPROVED, async () => new Response(streamOf([new Uint8Array(200_000)]))),
-    error => error.message === "feed_too_large",
-  );
-});
-
-test("a lying or non-numeric Content-Length cannot bypass the streamed limit", async () => {
-  for (const header of ["10", "not-a-number", "-1"]) {
-    await assert.rejects(
-      fetchLimited(APPROVED, async () => new Response(
-        streamOf([new Uint8Array(200_000)]),
-        { headers: { "content-length": header } },
-      )),
-      error => error.message === "feed_too_large",
-      `content-length ${header}`,
-    );
+test("missing, lying and non-numeric lengths cannot bypass the 1 MiB bound",async()=>{
+  for(const header of [null,"10","not-a-number","-1","2000000"]){
+    const headers=header===null?{}:{"content-length":header};
+    const got=await fetchLimited(APPROVED,async()=>new Response(streamOf([new Uint8Array(1_200_000).fill(65)]),{headers}));
+    assert.equal(got.truncated,true);
+    assert.equal(got.text.length,1024*1024);
   }
 });
-
-test("a body that exceeds the limit mid-stream is rejected and the reader is cancelled", async () => {
-  let cancelled = false;
-  await assert.rejects(
-    fetchLimited(APPROVED, async () => new Response(streamOf(
-      [new Uint8Array(100_000), new Uint8Array(100_000)],
-      { stall: true, onCancel: () => { cancelled = true; } },
-    ))),
-    error => error.message === "feed_too_large",
-  );
-  await new Promise(resolve => setTimeout(resolve, 10));
-  assert.equal(cancelled, true);
+test("a body that exceeds the limit mid-stream is truncated and the reader cancelled",async()=>{
+  let cancelled=false;
+  const got=await fetchLimited(APPROVED,async()=>new Response(streamOf(
+    [new Uint8Array(600_000).fill(65),new Uint8Array(600_000).fill(66)],
+    {stall:true,onCancel:()=>{cancelled=true;}}
+  )));
+  assert.equal(got.truncated,true);
+  assert.equal(got.text.length,1024*1024);
+  assert.equal(got.text[599999],"A");
+  assert.equal(got.text[600000],"B");
+  assert.equal(cancelled,true);
 });
-
 test("an empty response body is rejected", async () => {
   await assert.rejects(
     fetchLimited(APPROVED, async () => new Response(null)),
