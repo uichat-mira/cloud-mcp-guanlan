@@ -15,8 +15,6 @@ test("real browser: independent tabs, client modal, keyboard, narrow screen, saf
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     page.on("console", message => { if (message.type() === "error" && /Content Security Policy/.test(message.text())) errors.push(message.text()); });
-    let navigations = 0;
-    page.on("framenavigated", frame => { if (frame === page.mainFrame()) navigations++; });
     await page.goto(url + "?tab=subscriptions&utm_source=chatgpt.com");
     await page.getByRole("button",{name:"编辑订阅"}).first().waitFor();
     const nav = page.getByRole("navigation",{name:"我的观澜"});
