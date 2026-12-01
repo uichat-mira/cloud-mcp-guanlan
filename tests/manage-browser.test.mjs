@@ -91,7 +91,7 @@ test("real browser: independent tabs, client modal, keyboard, narrow screen, saf
 });
 
 
-test("Owner application information uses an independent tab, detail view and real dialog; ordinary users have no entry", async () => {
+test("Owner application information uses an independent tab, single instance card and real dialog; ordinary users have no entry", async () => {
   const server = createPreviewServer().listen(0,"127.0.0.1");
   await once(server,"listening");
   let browser;
@@ -101,8 +101,12 @@ test("Owner application information uses an independent tab, detail view and rea
     const url="http://127.0.0.1:"+server.address().port+"/manage";
     await page.goto(url);
     await page.getByRole("button",{name:"应用管理",exact:true}).click();
-    await page.getByRole("button",{name:/观澜 Guanlan.*管理/}).click();
-    await page.getByText("guanlan.tomz.io",{exact:true}).waitFor();
+    const instance=page.getByRole("region",{name:"当前应用实例"});
+    await instance.getByText("guanlan.tomz.io",{exact:true}).waitFor();
+    assert.equal(await page.getByRole("region",{name:"当前应用实例"}).count(),1);
+    assert.equal(await page.getByRole("button",{name:/观澜 Guanlan.*管理/}).count(),0);
+    assert.equal(await instance.getByRole("button",{name:"复制",exact:true}).count(),1);
+    assert.equal(await instance.getByRole("button",{name:"轮换 AppSecret",exact:true}).count(),1);
     await page.getByRole("button",{name:"轮换 AppSecret",exact:true}).click();
     await page.getByRole("dialog").waitFor();
     assert.equal(await page.getByRole("button",{name:"确认轮换"}).isDisabled(),true);

@@ -34,7 +34,7 @@ export function OwnerLogin(){
 }
 
 export function Applications({preview}:{preview:boolean}){
-  const [info,setInfo]=useState<ApplicationInfo|null>(null),[error,setError]=useState(""),[detail,setDetail]=useState(false),[dialog,setDialog]=useState<"rotate"|"password"|null>(null);
+  const [info,setInfo]=useState<ApplicationInfo|null>(null),[error,setError]=useState(""),[dialog,setDialog]=useState<"rotate"|"password"|null>(null);
   const [password,setPassword]=useState(""),[next,setNext]=useState(""),[revealed,setRevealed]=useState(""),[busy,setBusy]=useState(false),[copied,setCopied]=useState(false);
   useEffect(()=>{let active=true;void readApplication().then(r=>{if(active)setInfo(r.data);}).catch(e=>{if(active)setError(message(e));});return()=>{active=false;};},[]);
   useEffect(()=>{const clear=()=>{setRevealed("");setPassword("");setNext("");};window.addEventListener("pagehide",clear);return()=>window.removeEventListener("pagehide",clear);},[]);
@@ -50,15 +50,16 @@ export function Applications({preview}:{preview:boolean}){
   }
   if(!info)return <p role={error?"alert":"status"}>{error||"正在读取实例…"}</p>;
   return <div className="application-view">
-    {!detail?<><button className="instance-row" onClick={()=>setDetail(true)}><img src="/favicon.svg" alt=""/><span><strong>{info.name}</strong><small>{info.origin}</small></span><span className="instance-arrow">管理 ›</span></button>
-      <button className="text-action owner-password" onClick={()=>open("password")}>修改 Owner 密码</button></>:
-      <><button className="text-action back-action" onClick={()=>{setDetail(false);setCopied(false);}}>‹ 应用管理</button>
-        <div className="settings-list">
-          <div className="setting"><div><strong>{info.name}</strong><p>{info.origin}</p></div></div>
-          <div className="setting"><div><strong>APP ID</strong><p><code>{info.appId}</code></p></div><button className="text-action" onClick={()=>void copy(info.appId)}>{copied?"已复制":"复制"}</button></div>
-          <div className="setting"><div><strong>AppSecret</strong><p>{info.secret.kind==="bootstrap"?"初始凭据有效，原明文不可恢复。":"已轮换，仅生成时显示明文。"}</p>{info.secret.rotatedAt&&<p>{new Date(info.secret.rotatedAt).toLocaleString("zh-CN")}</p>}</div><span className="badge good">当前有效</span></div>
-        </div>
-        <button className="primary" onClick={()=>open("rotate")}>轮换 AppSecret</button></>}
+    <section className="instance-card" aria-label="当前应用实例">
+      <header className="instance-heading"><img src="/favicon.svg" alt=""/><div><strong>{info.name}</strong><p>{info.origin}</p></div></header>
+      <div className="instance-fields">
+        <div className="setting"><div><strong>APP ID</strong><p><code>{info.appId}</code></p></div><button className="text-action" onClick={()=>void copy(info.appId)}>{copied?"已复制":"复制"}</button></div>
+        <div className="setting"><div><strong>AppSecret</strong><p>{info.secret.kind==="bootstrap"?"初始凭据有效，原明文不可恢复。":"已轮换，仅生成时显示明文。"}</p>{info.secret.rotatedAt&&<p>{new Date(info.secret.rotatedAt).toLocaleString("zh-CN")}</p>}</div><span className="badge good">当前有效</span></div>
+      </div>
+      {error&&!dialog&&<p role="alert" className="effective">{error}</p>}
+      <button className="primary" onClick={()=>open("rotate")}>轮换 AppSecret</button>
+    </section>
+    <div className="owner-password"><button className="text-action" onClick={()=>open("password")}>修改 Owner 密码</button></div>
     <Dialog.Root open={dialog!==null} onOpenChange={v=>{if(!v)close();}}>
       {dialog&&<Dialog.Portal><Dialog.Overlay className="modal-backdrop"/><Dialog.Content className="management-modal" onEscapeKeyDown={e=>{if(busy)e.preventDefault();}} onInteractOutside={e=>{if(busy)e.preventDefault();}}>
       <header className="modal-header"><div><Dialog.Title>{dialog==="password"?"修改 Owner 密码":revealed?"新的 AppSecret":"轮换 AppSecret"}</Dialog.Title><Dialog.Description>{dialog==="password"?"旧会话将失效。":revealed?"明文仅本次显示，请妥善保存。":"旧 AppSecret 将立即失效，既有 Mira ID 授权不受影响。"}</Dialog.Description></div><Dialog.Close className="modal-close" aria-label="关闭弹窗" disabled={busy}>×</Dialog.Close></header>
