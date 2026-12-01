@@ -6,7 +6,7 @@ import { renderManagementPage } from "../dist/manage.mjs";
 import { guanlanBrandAsset, renderGuanlanHomePage } from "../dist/brand.mjs";
 
 const base = {
-  registered: true, schedulerIntervalHours: 2, dueAt: "2026-11-30T03:30:00Z",
+  registered: true,
   lastStatus: "succeeded", lastError: null, lastCheckedAt: "2026-11-30T01:30:00Z",
   retryCount: 0, newsIngested24h: 25, accountIntervalHours: null, consumerIntervalHours: null,
   effectiveOrigin: null, effectiveIntervalHours: null, effectiveIntervalSource: null,
@@ -20,7 +20,7 @@ export const previewSnapshot = {
       accountIntervalHours: 4, consumerIntervalHours: 8, effectiveOrigin: "both", effectiveIntervalHours: 8, effectiveIntervalSource: "consumer",
       lastStatus: "failed", lastError: "feed_http_503", retryCount: 2, newsIngested24h: 0 },
     { ...base, sourceId: null, label: "Cloudflare status Atom", url: "https://www.cloudflarestatus.com/history.atom",
-      registered: false, schedulerIntervalHours: null, dueAt: null, lastStatus: null, lastCheckedAt: null, retryCount: null, newsIngested24h: null },
+      registered: false,  lastStatus: null, lastCheckedAt: null, retryCount: null, newsIngested24h: null },
   ],
   interests: [{ kind: "keyword", value: "AI", origin: "account" }, { kind: "topic", value: "开源软件", origin: "account" }],
 };

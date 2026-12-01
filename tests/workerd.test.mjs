@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { Miniflare } from "miniflare";
-import { rss } from "./fixtures.mjs";
+import { rss, subscribeFixture } from "./fixtures.mjs";
 
 const TEST_ID="00000000-0000-4000-8000-000000000001";
 // GLN-008: the collector only fetches maintainer-approved public feeds, so the
@@ -18,7 +18,7 @@ async function withWorker(fetcher, run){
    const db=await mf.getD1Database("DB");
    // D1 exec() processes each line separately on this runtime. Apply the same
    // real DDL statements individually; Wrangler still owns migration sequencing.
-   for (const path of ["migrations/0001_poc.sql","migrations/0002_source_leases.sql"]) {
+   for (const path of ["migrations/0001_poc.sql","migrations/0002_source_leases.sql","migrations/0003_guanlan_accounts.sql"]) {
      const sql = await readFile(path,"utf8");
      for(const statement of sql.split(";").map(s=>s.trim()).filter(Boolean)){
        await db.prepare(statement).run();
@@ -30,6 +30,7 @@ async function withWorker(fetcher, run){
 async function seed(db,url=APPROVED_FEED,id="feed1"){
  await db.prepare("INSERT INTO poc_sources (id,url,interval_hours,due_at) VALUES (?,?,?,?)")
    .bind(id,url,1,"2026-10-31T00:00:00.000Z").run();
+ await subscribeFixture(db,id);
 }
 const now=Date.parse("2026-10-31T01:00:00.000Z");
 test("real workerd scheduled handler writes into local D1 and is repeatable",async()=>{

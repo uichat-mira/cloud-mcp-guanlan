@@ -113,20 +113,49 @@ export async function fetchLimited(
   return {text:new TextDecoder().decode(bytes),truncated};
 }
 
-// One SQLite UPDATE is both the eligibility check and the claim. No
-// SELECT -> UPDATE gap; caller receives the token only if the lease was won.
+// Effective demand follows GLN-006: a consumer override replaces its
+// account interval; account baseline contributes only for consumers inheriting it.
+// No per-tenant identity or preferences are exposed by this internal projection.
+const DEMAND_CTE = `
+  WITH demand AS (
+    SELECT source_id, MIN(interval_hours) AS hours FROM (
+      SELECT source_id, interval_hours FROM guanlan_consumer_subscriptions
+      UNION ALL
+      SELECT a.source_id, a.interval_hours FROM guanlan_account_subscriptions a
+      WHERE EXISTS (
+        SELECT 1 FROM guanlan_consumers c
+        WHERE c.account_id=a.account_id AND NOT EXISTS (
+          SELECT 1 FROM guanlan_consumer_subscriptions o
+          WHERE o.account_id=c.account_id AND o.consumer_id=c.consumer_id AND o.source_id=a.source_id
+        )
+      )
+    ) GROUP BY source_id
+  ), candidates AS (
+    SELECT s.id,d.hours,
+      CASE WHEN s.retry_count=0 AND s.last_checked_at IS NOT NULL AND s.interval_hours<>d.hours
+        THEN strftime('%Y-%m-%dT%H:%M:%fZ',s.last_checked_at,'+'||d.hours||' hours')
+        ELSE s.due_at END AS effective_due,
+      s.lease_expires_at
+    FROM poc_sources s JOIN demand d ON d.source_id=s.id
+  )
+`;
+
+// Eligibility and claim are one SQLite statement. The stored interval is a
+// projection of the last claim, never an independently administered policy.
+// A changed interval takes effect on the next tick; failure backoff is preserved.
 async function claimDue(db:D1Database, now:number):Promise<Source|null> {
   const token=crypto.randomUUID();
   const stamp=iso(now);
-  const claimed=await db.prepare(`
-    UPDATE poc_sources SET lease_token=?,lease_expires_at=?
+  const claimed=await db.prepare(DEMAND_CTE+`
+    UPDATE poc_sources SET lease_token=?,lease_expires_at=?,
+      interval_hours=(SELECT hours FROM candidates WHERE candidates.id=poc_sources.id)
     WHERE id=(
-      SELECT id FROM poc_sources
-      WHERE due_at <= ? AND (lease_expires_at IS NULL OR lease_expires_at <= ?)
-      ORDER BY due_at ASC,id ASC LIMIT 1
-    ) AND due_at <= ? AND (lease_expires_at IS NULL OR lease_expires_at <= ?)
+      SELECT id FROM candidates
+      WHERE effective_due <= ? AND (lease_expires_at IS NULL OR lease_expires_at <= ?)
+      ORDER BY effective_due ASC,id ASC LIMIT 1
+    ) AND (lease_expires_at IS NULL OR lease_expires_at <= ?)
     RETURNING id,url,interval_hours,retry_count,lease_token
-  `).bind(token,iso(now+LEASE_MS),stamp,stamp,stamp,stamp).first<Source>();
+  `).bind(token,iso(now+LEASE_MS),stamp,stamp,stamp).first<Source>();
   return claimed ?? null;
 }
 
@@ -210,9 +239,9 @@ export async function collectDue(env:PocEnv,_scheduledTime:number):Promise<Colle
     if(source.retry_count>0) recovered++;
   }
   const now=actualNow();
-  const pending=await env.DB.prepare(`
-    SELECT COUNT(*) AS n, MIN(due_at) AS oldest FROM poc_sources
-    WHERE due_at <= ? AND (lease_expires_at IS NULL OR lease_expires_at <= ?)
+  const pending=await env.DB.prepare(DEMAND_CTE+`
+    SELECT COUNT(*) AS n, MIN(effective_due) AS oldest FROM candidates
+    WHERE effective_due <= ? AND (lease_expires_at IS NULL OR lease_expires_at <= ?)
   `).bind(iso(now),iso(now)).first<{n:number;oldest:string|null}>();
   return {
     processed, inserted, errors, partial, leaseConflicts, recovered, retries,

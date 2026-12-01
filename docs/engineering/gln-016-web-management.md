@@ -53,10 +53,9 @@ GLN-015 的 OAuth 回调会：
 
 展示字段包括：
 
-- 公共来源 identity / URL；
+- 安全可选来源 identity / URL；
 - 是否已进入共享采集库；
-- scheduler interval（平台采集状态）；
-- `due_at / last_checked_at / last_status / last_error / retry_count`；
+- 自身有效订阅周期；仅对已订阅来源展示 `last_checked_at / last_status / last_error / retry_count` 与近 24 小时入库数量；共享调度间隔与全局 due_at 不对用户披露；
 - account interval；
 - current consumer interval；
 - effective origin / interval / interval source；
@@ -108,7 +107,7 @@ GLN-015 首期 `consumerId = sub`。V1 不引入命名 consumer 的管理状态�
 管理应用位于 `src/web/`，Vite 构建产物位于 `dist/web/guanlan-assets/`，Workers 静态资源配置仅发布构建产物；应用入口 `/manage` 和所有管理数据/写入仍由 Worker 验证会话。静态资源不包含用户数据、凭据或服务端业务逻辑。前端通过同源 fetch 调用管理 API，不用路由跳转模拟弹窗；成功写入后重新读取可信 snapshot，读取失败则显示明确错误。旧 SSR 表单、PRG 与 query 弹窗路由已经移除。
 
 - “尚未开放”能力必须明确标注，不得提供伪可用操作；
-- 明确偏好周期与实际平台采集周期的区别；移动端保留退出入口；
+- 明确用户订阅周期驱动采集，同源可以更早刷新；移动端保留退出入口；
 - 动态文本安全渲染，私人管理数据保持 no-store，CSP 仅允许同源 script/connect/img/style（沿用 inline 样式权限以支持品牌样式及 Radix）；
 - 不因框架迁移修改 MCP 或 D1 业务语义。
 

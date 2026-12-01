@@ -35,7 +35,7 @@ export type SourceRegistrationResult =
       readonly ok: true;
       readonly sourceId: string;
       readonly url: string;
-      /** Stored interval; an existing row keeps its value on duplicate approval. */
+      /** Internal last-claim interval projection (initial placeholder on registration). */
       readonly intervalHours: number;
       /** True only when this call inserted the row. */
       readonly created: boolean;
@@ -70,8 +70,8 @@ const readInterval = (value: unknown): number | null =>
  * D1 implementation. The insert is `ON CONFLICT DO NOTHING` so a concurrent or
  * repeated approval of the same canonical URL is a no-op; the following read
  * returns the single stored row either way. A duplicate approval does **not**
- * rewrite an existing interval, because registration is admission, not
- * scheduling configuration.
+ * rewrite an existing interval. GLN-018 derives actual collection demand
+ * from subscriptions; registration alone never enables collection.
  */
 export function createD1SourceRegistry(
   db: D1Database,

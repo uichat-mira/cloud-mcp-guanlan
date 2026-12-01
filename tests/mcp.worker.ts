@@ -1,4 +1,5 @@
 import { createApp, type GuanlanEnv } from "../src/app";
+import production from "../src/index";
 import { createFixtureVerifier } from "../src/mcp/auth";
 import { createMcpRuntime } from "../src/mcp/runtime";
 import { CLOUD_AUTH_TOKEN_ISSUER } from "../src/mcp/config";
@@ -15,7 +16,8 @@ const app = createApp({
 
 export default {
   fetch: app.fetch,
-  async scheduled(_event: ScheduledController, _env: GuanlanEnv, _ctx: ExecutionContext) {
-    // The fixture worker exists only for MCP HTTP contract tests.
+  async scheduled(event: ScheduledController, env: GuanlanEnv, ctx: ExecutionContext) {
+    // Only the identity verifier is substituted; exercise real collection.
+    await production.scheduled(event, env, ctx);
   },
 };

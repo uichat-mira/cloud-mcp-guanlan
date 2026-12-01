@@ -45,7 +45,7 @@ test("real browser: independent tabs, client modal, keyboard, narrow screen, saf
     const dialog = page.getByRole("dialog");
     await dialog.waitFor();
     assert.equal(await dialog.evaluate(el => getComputedStyle(el).borderRadius), "8px");
-    assert.equal(await dialog.getByLabel("账户共享订阅偏好周期（小时）").evaluate(el => getComputedStyle(el).borderRadius), "4px");
+    assert.equal(await dialog.getByLabel("账户共享订阅采集周期（小时）").evaluate(el => getComputedStyle(el).borderRadius), "4px");
     assert.equal(page.url(), firstUrl);
     assert.equal(await dialog.getByRole("button",{name:"保存"}).first().isDisabled(), true);
     assert.equal(await page.evaluate(() => window.__guanlanDocument), "original");
@@ -92,14 +92,14 @@ test("real browser: independent tabs, client modal, keyboard, narrow screen, saf
     await page.getByText(data.sources[0].label,{exact:true}).waitFor();
     assert.equal(await page.locator('img[src=x]').count(),0);
     await page.getByRole("button",{name:"编辑订阅"}).first().click();
-    await dialog.getByLabel("账户共享订阅偏好周期（小时）").fill("6");
+    await dialog.getByLabel("账户共享订阅采集周期（小时）").fill("6");
     await dialog.getByRole("button",{name:"保存",exact:true}).first().click();
     await dialog.getByRole("alert").getByText("写入失败").waitFor();
     fail=false;
     await dialog.getByRole("button",{name:"保存",exact:true}).first().click();
     await dialog.waitFor({state:"hidden"});
     await page.getByText("订阅已保存。",{exact:true}).waitFor();
-    await page.getByText("账户 · 偏好 6 小时",{exact:false}).waitFor();
+    await page.getByText("账户 · 周期 6 小时",{exact:false}).waitFor();
     assert.deepEqual(errors,[]);
     await page.setViewportSize({width:1280,height:800});
     assert.equal(await nav.evaluate(el=>getComputedStyle(el).flexDirection),"column");

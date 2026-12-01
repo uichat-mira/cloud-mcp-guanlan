@@ -20,8 +20,8 @@ import {
  *
  * Hard boundaries (see Issue #23):
  * - it never writes `poc_sources`, `poc_news`, leases, consumer state or
- *   interests; `intervalHours` is a subscription preference, never scheduler
- *   configuration;
+ *   interests; GLN-018 derives scheduler demand from effective subscriptions
+ *   at claim time, without a second mutable scheduling policy;
  * - it never registers a source. A source id is accepted only when the stored
  *   `poc_sources.url` still passes the GLN-008 exact-allowlist policy, so a
  *   historical `poc_sources` row cannot become a subscription backdoor;
