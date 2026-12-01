@@ -3,7 +3,8 @@ name: Guanlan CI
 on:
   pull_request:
   push:
-    branches: [dev, prod]
+    branches: [dev, test, prod]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -20,6 +21,8 @@ jobs:
       - name: Verify docs or real runtime checks
         shell: bash
         run: bash scripts/check.sh
+      - name: Verify production release contract
+        run: node --test tests/production-release.test.mjs
       - name: Install browser for management UI verification
         run: ./node_modules/.bin/playwright install --with-deps chromium
       - name: Verify management browser behavior
@@ -41,17 +44,84 @@ jobs:
           set -euo pipefail
           test "$HEAD_REPO" = "$BASE_REPO" || { echo "Cross-repository PRs require a separate reviewed exception." >&2; exit 1; }
           case "${HEAD_BRANCH}:${BASE_BRANCH}" in
-            feat/*:dev|feature/*:dev|fix/*:dev|hotfix/*:dev|refactor/*:dev|perf/*:dev|docs/*:dev|test/*:dev|chore/*:dev|dev:prod|hotfix/*:prod)
+            feat/*:dev|feature/*:dev|fix/*:dev|hotfix/*:dev|refactor/*:dev|perf/*:dev|docs/*:dev|test/*:dev|chore/*:dev|dev:test|test:prod|hotfix/*:prod)
               echo "Allowed promotion: ${HEAD_BRANCH} -> ${BASE_BRANCH}" ;;
             *)
               echo "Forbidden promotion: ${HEAD_BRANCH} -> ${BASE_BRANCH}" >&2
               exit 1 ;;
           esac
 
+  production-deploy:
+    name: Production deploy and smoke
+    needs: [validation]
+    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/prod' && needs.validation.result == 'success' }}
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: guanlan-production
+      cancel-in-progress: false
+    env:
+      GUANLAN_PROD_D1_ID: ${{ vars.GUANLAN_PROD_D1_ID }}
+      CI: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build exact production candidate
+        run: npm ci --no-audit --no-fund && npm run build
+      - name: Validate target and capture rollback anchors
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/production-release.mjs prepare
+      - name: Production configuration dry-run
+        run: ./node_modules/.bin/wrangler deploy --config .wrangler/production-release/wrangler.json --dry-run
+      - name: Apply additive D1 migrations and publish
+        id: publish
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/prod | cut -f1)" = "$GITHUB_SHA"
+          cfg=.wrangler/production-release/wrangler.json
+          ./node_modules/.bin/wrangler d1 migrations apply DB --remote --config "$cfg"
+          # Capture output privately: existing dashboard bindings may include a registration digest.
+          if ! ./node_modules/.bin/wrangler deploy --config "$cfg" --keep-vars --message "Guanlan prod $GITHUB_SHA" > .wrangler/production-release/publish.log 2>&1; then
+            echo "::error::Wrangler publish failed. Inspect Cloudflare deployment activity; raw binding output is not published."
+            exit 1
+          fi
+          version="$(sed -n 's/^Current Version ID: //p' .wrangler/production-release/publish.log | tail -1 | tr -d '\r')"
+          echo "$version" | grep -Eq '^[0-9a-f-]{36}$'
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Uploaded Worker version: $version"
+      - name: Smoke exact production version
+        id: smoke
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          RELEASE_VERSION: ${{ steps.publish.outputs.version }}
+        run: node scripts/production-release.mjs smoke "$RELEASE_VERSION"
+      - name: Roll back Worker if production smoke failed
+        if: ${{ failure() && steps.publish.outcome == 'success' && steps.smoke.outcome == 'failure' }}
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          RELEASE_VERSION: ${{ steps.publish.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/production-release.mjs verify-active "$RELEASE_VERSION"
+          previous="$(node -p "JSON.parse(require('fs').readFileSync('.wrangler/production-release/anchor.json','utf8')).version")"
+          ./node_modules/.bin/wrangler rollback "$previous" --config .wrangler/production-release/wrangler.json --yes --message "Smoke failed for $GITHUB_SHA"
+          echo "Worker rolled back; additive database migrations intentionally retained." >> "$GITHUB_STEP_SUMMARY"
+
   mira-gate:
     name: Mira Gate
     if: ${{ always() }}
-    needs: [validation, branch-policy]
+    needs: [validation, branch-policy, production-deploy]
     runs-on: ubuntu-latest
     steps:
       - name: Require contract and branch policy
@@ -60,6 +130,8 @@ jobs:
           CONTRACT_RESULT: ${{ needs.validation.result }}
           BRANCH_RESULT: ${{ needs.branch-policy.result }}
           EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          DEPLOY_RESULT: ${{ needs.production-deploy.result }}
         run: |
           set -euo pipefail
           test "$CONTRACT_RESULT" = success
@@ -67,4 +139,9 @@ jobs:
             test "$BRANCH_RESULT" = success
           else
             test "$BRANCH_RESULT" = skipped
+          fi
+          if [[ "$EVENT_NAME" != pull_request && "$REF" == refs/heads/prod ]]; then
+            test "$DEPLOY_RESULT" = success
+          else
+            test "$DEPLOY_RESULT" = skipped
           fi

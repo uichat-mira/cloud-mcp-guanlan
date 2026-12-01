@@ -41,7 +41,16 @@
 
 Cloudflare Workers + D1 仍是当前首选运行形态，但**是否长期留在 Cloudflare 由上线后的真实运行数据决定**。GLN-003 已做过隔离 Canary 与 CPU 剖析；这不等于生产容量承诺，也不应阻塞观澜先完成产品化与 Mira ID 纵切。
 
-按 [仓库环境约定](AGENTS.md#branches-and-delivery)，Mac 本地运行 Wrangler/workerd + 本地持久化 D1，云端只保留唯一 prod 实例；不建设独立云 dev/test。仓库默认配置 `wrangler.jsonc` 仅供本地运行和 dry-run，不得直接生产部署；生产 D1、密钥、Cron 和环境晋级必须走独立部署纪律，不能从功能分支直接冒充生产。启用 Guanlan Web 管理面还需要独立高熵 `GUANLAN_WEB_SESSION_SECRET`；它只用于签名短时 HttpOnly 管理会话，不得提交到仓库、日志或前端。
+按 [仓库环境约定](AGENTS.md#branches-and-delivery)，Mac 本地运行 Wrangler/workerd + 本地持久化 D1，云端只保留唯一 prod 实例；不建设独立云 dev/test。仓库默认配置 `wrangler.jsonc` 仅供本地运行和 dry-run，不得直接生产部署；生产 D1、密钥、Cron 和环境晋级必须走独立部署纪律，不能从功能分支直接冒充生产。启用 Guanlan Web 管理面还需要独立高熵 `GUANLAN_WEB_SESSION_SECRET`；它只用于加密跟随 Mira ID 有效期的 HttpOnly 管理会话，不得提交到仓库、日志或前端。
+
+### 正式发布
+
+`feat/* → dev → test → prod`；test 仅运行 CI，不部署第二套 Worker。prod push 自动运行验证、构建、正式配置预检、D1 增量迁移、部署及 T5 smoke；也可在 Actions 选择 prod 手动重试。现有生产实例 `guanlan.tomz.io`，Worker `cloud-guanlan-gln014-3c872be6`，不创建新资源。
+
+一次性配置：
+- GitHub Actions 复用组织 Secrets `CLOUDFLARE_ACCOUNT_ID` 与 `CLOUDFLARE_API_TOKEN`，仓库 Variable `GUANLAN_PROD_D1_ID` 指向现有正式 D1 UUID；Production Environment 限制 prod 分支。
+- 正式 Worker 需已有正确 APP_ID、digest、manifest revision、resource URL、Mira ID issuer/JWKS 与独立稳定的高熵 `GUANLAN_WEB_SESSION_SECRET`（Worker secret，43–128 位 base64url）。Owner 首次登录还需独立 `GUANLAN_OWNER_INITIAL_PASSWORD`（12–200 字符），不得使用默认或本地密码；部署不自动轮换凭据。
+- 发布保留现有 Cron 状态（当前关闭），不擅自开启采集；允许后续明确配置每五分钟 Cron。预检检查现有域名、数据库、绑定与活动版本。失败不继续发布；T5 失败回滚 Worker 代码，D1 增量迁移不会自动反向删除。版本和 D1 Time Travel bookmark 记录于 Actions summary。真实账号登录与免费容量须另行验收。
 
 ## 工程状态
 
