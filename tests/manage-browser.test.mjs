@@ -25,6 +25,8 @@ test("real browser: independent tabs, client modal, keyboard, narrow screen, saf
     await page.getByRole("button",{name:"编辑订阅"}).first().click();
     const dialog = page.getByRole("dialog");
     await dialog.waitFor();
+    assert.equal(await dialog.evaluate(el => getComputedStyle(el).borderRadius), "8px");
+    assert.equal(await dialog.getByLabel("账户共享订阅偏好周期（小时）").evaluate(el => getComputedStyle(el).borderRadius), "4px");
     assert.equal(page.url(), firstUrl);
     assert.equal(await dialog.getByRole("button",{name:"保存"}).first().isDisabled(), true);
     assert.equal(await page.evaluate(() => window.__guanlanDocument), "original");
