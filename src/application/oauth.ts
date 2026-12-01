@@ -1,7 +1,10 @@
 import { z } from "zod";
 import { renderGuanlanResultPage } from "../brand";
+import { OWNER_PREFIX } from "../owner/credentials";
+import { subjectFromPrincipal } from "../subscriptions";
 import {
   issueManagementSessionCookie,
+  resolveMiraIdOrigin,
   type ManagementSessionEnv,
 } from "../manage/session";
 import {
@@ -18,6 +21,7 @@ const FLOW_TTL_SECONDS = 300;
 
 export type ApplicationOAuthEnv = ApplicationEnv & ManagementSessionEnv & {
   CLOUD_AUTH_ISSUER?: string;
+  DB: D1Database;
 };
 
 export type ApplicationOAuthFetch = (
@@ -59,23 +63,8 @@ export function resolveApplicationOAuthConfig(
   const instance = resolveApplicationInstance(env);
   if (!instance) return null;
 
-  let issuer: URL;
-  try {
-    issuer = new URL(env.CLOUD_AUTH_ISSUER ?? "");
-  } catch {
-    return null;
-  }
-  if (
-    issuer.protocol !== "https:" ||
-    issuer.username ||
-    issuer.password ||
-    issuer.pathname !== "/" ||
-    issuer.search ||
-    issuer.hash
-  ) {
-    return null;
-  }
-  return { instance, base: issuer.origin };
+  const base = resolveMiraIdOrigin(env.CLOUD_AUTH_ISSUER);
+  return base ? { instance, base } : null;
 }
 
 function base64url(bytes: Uint8Array): string {
@@ -328,10 +317,40 @@ export async function handleApplicationOAuthRequest(
       return failed(502, "application_session_mismatch", "Mira ID 会话确认结果与授权兑换不一致。", headers);
     }
 
+    // Only the independently confirmed Mira ID identity can initialize a
+    // business space. Never trust a query parameter, MCP tool input or Owner ID.
+    const confirmed = identity.data;
+    if (confirmed.subject.startsWith(OWNER_PREFIX) || !tokenIdentityMatches(parsed.data, config)) {
+      return failed(502, "invalid_application_session", "Mira ID 返回的主体或会话有效期不符合观澜合同。", headers);
+    }
+    let subject;
+    try {
+      subject = subjectFromPrincipal({
+        accountId: confirmed.subject, consumerId: confirmed.subject,
+        issuer: confirmed.issuer, audience: confirmed.audience,
+        scopes: [], expiresAt: Math.floor(Date.parse(confirmed.expiresAt) / 1000),
+      });
+    } catch {
+      return failed(502, "invalid_application_session", "Mira ID 返回的主体不符合观澜合同。", headers);
+    }
+    try {
+      const stamp = new Date().toISOString();
+      // D1 batch is atomic. Repeated/concurrent logins preserve existing
+      // creation dates, subscriptions, interests and consumption memory.
+      const rows = await env.DB.batch([
+        env.DB.prepare("INSERT INTO guanlan_accounts(account_id,created_at) VALUES(?,?) ON CONFLICT(account_id) DO NOTHING").bind(subject.accountId, stamp),
+        env.DB.prepare("INSERT INTO guanlan_consumers(account_id,consumer_id,created_at) VALUES(?,?,?) ON CONFLICT(account_id,consumer_id) DO NOTHING").bind(subject.accountId, subject.consumerId, stamp),
+      ]);
+      if (rows.length !== 2 || rows.some(row => !row.success)) throw new Error("provisioning_failed");
+    } catch {
+      return failed(503, "account_space_unavailable", "Mira ID 已确认授权，但观澜暂时无法建立业务空间。请重新连接。", headers);
+    }
+
     const managementReady = await issueManagementSessionCookie(
       headers,
       identity.data,
       env,
+      parsed.data.access_token,
     );
 
     return resultPage(
@@ -339,10 +358,10 @@ export async function handleApplicationOAuthRequest(
       "success",
       "观澜已连接",
       managementReady
-        ? "Mira ID 已建立观澜的应用授权，并为当前浏览器建立短时管理会话。"
-        : "Mira ID 已建立观澜的应用授权与服务关联。你的 Mira 终端现在可以发现观澜新闻服务。",
+        ? "Mira ID 已建立观澜的应用授权，业务空间已准备好，并为当前浏览器建立管理会话。"
+        : "Mira ID 已建立观澜的应用授权与服务关联，业务空间已准备好。你的 Mira 终端现在可以发现观澜新闻服务。",
       managementReady
-        ? "临时 Mira ID access token 未持久化；管理会话仅保存签名后的账户主体与短时权限。"
+        ? "管理会话跟随 Mira ID 的有效期，每次受保护操作复核授权；凭据仅封装在加密 HttpOnly Cookie 中。"
         : "授权完成；临时应用 access token 未写入 Cookie、D1 或浏览器存储。",
       headers,
       managementReady ? { href: "/manage", label: "打开管理界面" } : undefined,

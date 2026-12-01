@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseWithFastXml,parseWithFeedsmith } from "../dist/parser.mjs";
+import { parseWithFastXml,parseWithFeedsmith,parseTruncatedFeed } from "../dist/parser.mjs";
 import { rss,atom } from "./fixtures.mjs";
 const parsers = [parseWithFastXml, parseWithFeedsmith];
 for(const parse of parsers) {
@@ -86,4 +86,16 @@ test("fast-xml-parser retains RSS news while skipping non-indexed item extension
     summary:"Short summary",
     publishedAt:"2026-10-30T00:00:00.000Z"
   }]);
+});
+
+test("truncated RSS retains only completed items and ignores fake closing tags in CDATA/comments",()=>{
+  const prefix=rss(2).replace("</channel></rss>","")
+    + '<item><title>Incomplete</title><link>https://example.com/incomplete</link><description><![CDATA[</item>]]><!-- </item> -->partial';
+  assert.deepEqual(parseTruncatedFeed(prefix,"https://example.com/feed"),parseWithFastXml(rss(2),"https://example.com/feed"));
+  assert.deepEqual(parseTruncatedFeed("<rss><channel><item><title>unfinished","https://example.com/feed"),[]);
+  assert.throws(()=>parseTruncatedFeed("<!DOCTYPE rss><rss><channel><item>","https://example.com/feed"));
+});
+test("truncated Atom retains completed entries but not incomplete ones",()=>{
+  const prefix=atom.replace("</feed>","")+'<entry><title>unfinished</title><link href="https://example.com/partial"/>';
+  assert.deepEqual(parseTruncatedFeed(prefix,"https://example.com/feed"),parseWithFastXml(atom,"https://example.com/feed"));
 });

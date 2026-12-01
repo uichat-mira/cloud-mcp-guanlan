@@ -26,9 +26,11 @@ async function form(request:Request,keys:readonly string[]):Promise<URLSearchPar
 }
 export async function handleOwnerRequest(request:Request,env:OwnerRouteEnv):Promise<Response>{
   const url=new URL(request.url),instance=resolveApplicationInstance(env);
-  if(!instance||url.origin!==instance.origin||url.search)return json({error:"not_found"},404);
+  if(!instance||url.origin!==instance.origin)return json({error:"not_found"},404);
   try{
     if(url.pathname==="/owner/login"&&request.method==="GET")return new Response(renderManagementPage(),{headers:headers("text/html; charset=utf-8")});
+    // The public login document ignores navigation query parameters; API routes remain strict.
+    if(url.search)return json({error:"not_found"},404);
     if(request.method==="POST"&&request.headers.get("origin")!==instance.origin)return deny();
     if(url.pathname==="/owner/login"&&request.method==="POST"){
       const fields=await form(request,["login","password"]);if(!fields)return invalid();

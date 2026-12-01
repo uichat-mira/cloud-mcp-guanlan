@@ -65,7 +65,10 @@ test("real browser: independent tabs, client modal, keyboard, narrow screen, saf
     assert.equal(await page.evaluate(() => window.__guanlanDocument), "original");
     await page.getByRole("navigation",{name:"我的观澜"}).getByRole("button",{name:"订阅",exact:true}).click();
     await page.getByRole("button",{name:"采集详情"}).last().click();
-    await dialog.getByText("feed_http_503",{exact:true}).waitFor();
+    await dialog.getByText("上游返回 HTTP 503",{exact:false}).waitFor();
+    await dialog.getByText("近 24 小时入库",{exact:true}).waitFor();
+    assert.match(await dialog.locator(".meta").filter({hasText:"近 24 小时入库"}).innerText(),/0 条/);
+    await dialog.getByText("(feed_http_503)",{exact:true}).waitFor();
     await dialog.getByRole("button",{name:"关闭",exact:true}).click();
     await dialog.waitFor({state:"hidden"});
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);

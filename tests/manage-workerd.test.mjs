@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { Miniflare } from "miniflare";
 import { issueManagementSessionCookie } from "../dist/manage.mjs";
@@ -28,13 +28,30 @@ const HN = "https://hnrss.org/newest?count=5";
 const LEGACY = "https://example.com/legacy.xml";
 const stamp = "2026-11-27T04:00:00.000Z";
 
-async function withWorker(run) {
+// Isolated test issuer; production app uses the real configured HTTPS issuer.
+const sessions=new Map();
+async function fixtureIssuer(request){
+  const url=new URL(request.url);
+  assert.equal(url.origin,BINDINGS.CLOUD_AUTH_ISSUER);
+  const token=request.headers.get("authorization")?.replace(/^Bearer /,"");
+  if(!sessions.has(token)) return new Response(null,{status:401});
+  if(url.pathname==="/v1/oauth/application-session/logout"){
+    assert.equal(request.method,"POST");
+    sessions.delete(token);
+    return new Response(null,{status:204});
+  }
+  assert.equal(url.pathname,"/v1/oauth/application-session");
+  return Response.json(sessions.get(token));
+}
+
+async function withWorker(run, outboundService) {
   const mf = new Miniflare({
     modules: true,
     scriptPath: "dist/worker.mjs",
     compatibilityDate: "2026-08-06",
     cf: false,
     bindings: BINDINGS,
+    outboundService:outboundService??fixtureIssuer,
     d1Databases: { DB: "00000000-0000-4000-8000-000000000116" },
   });
   try {
@@ -65,6 +82,14 @@ async function seed(db) {
     "INSERT INTO poc_sources(id,url,interval_hours,due_at) VALUES(?,?,?,?)",
     "legacy", LEGACY, 1, stamp);
 
+  for (const [url, sourceId, ageHours] of [
+    ["https://example.com/recent", "src-cf", 1],
+    ["https://example.com/old", "src-cf", 48],
+    ["https://example.com/other", "legacy", 1],
+  ]) {
+    await insert(db, "INSERT INTO poc_news(url,source_id,title,ingested_at) VALUES(?,?,?,?)",
+      url, sourceId, "test news", new Date(Date.now() - ageHours * 3600000).toISOString());
+  }
   for (const account of ["account-a", "account-b"]) {
     await insert(db, "INSERT INTO guanlan_accounts(account_id,created_at) VALUES(?,?)", account, stamp);
     await insert(db, "INSERT INTO guanlan_consumers(account_id,consumer_id,created_at) VALUES(?,?,?)",
@@ -80,13 +105,16 @@ async function seed(db) {
 
 async function sessionCookie(subject="account-a") {
   const headers = new Headers();
-  const issued = await issueManagementSessionCookie(headers, {
-    issuer: "mira:cloud-auth",
+  const identity={
+    issuer:"mira:cloud-auth",
     subject,
-    audience: ORIGIN + "/oauth-client",
-    appId: BINDINGS.GUANLAN_APP_ID,
-    expiresAt: new Date(Date.now() + 30 * 60_000).toISOString(),
-  }, BINDINGS);
+    audience:ORIGIN+"/oauth-client",
+    appId:BINDINGS.GUANLAN_APP_ID,
+    expiresAt:new Date(Date.now()+30*60_000).toISOString(),
+  };
+  const token="mas_v1."+randomBytes(16).toString("base64url")+"."+randomBytes(32).toString("base64url");
+  sessions.set(token,identity);
+  const issued=await issueManagementSessionCookie(headers,identity,BINDINGS,token);
   assert.equal(issued, true);
   return headers.get("set-cookie").split(";")[0];
 }
@@ -130,6 +158,10 @@ test("real workerd/D1 management route reads only the authenticated account and 
     assert.equal(snapshot.consumerId, "account-a");
     assert.equal(snapshot.sources.find(source => source.url === CF).lastStatus, "succeeded");
     assert.equal(snapshot.sources.find(source => source.url === HN).lastError, "feed_http_503");
+    assert.equal(snapshot.sources.find(source => source.url === CF).newsIngested24h, 1);
+    assert.equal(snapshot.sources.find(source => source.url === HN).newsIngested24h, 0);
+    assert.equal(snapshot.sources.find(source => !source.registered).newsIngested24h, null);
+    assert.equal(snapshot.sources.some(source => source.url === LEGACY), false);
     assert.equal(snapshot.sources.find(source => source.url === HN).effectiveOrigin, null);
     assert.equal(snapshot.interests[0].value, "AI");
     const other = await (await mf.dispatchFetch(ORIGIN + "/manage/data", {headers: {cookie: await sessionCookie("account-b")}})).json();
@@ -261,5 +293,101 @@ test("management logout preserves origin checks and clears the session cookie", 
     assert.equal(result.status,200);
     assert.deepEqual(await result.json(),{ok:true});
     assert.match(result.headers.get("set-cookie"), /Max-Age=0/i);
+    assert.equal((await mf.dispatchFetch(ORIGIN+"/manage/data",{headers:{cookie}})).status,401);
   });
+});
+
+test("real workerd: confirmed OAuth initializes an isolated account and default consumer, repeat preserves subscriptions, failures roll back",async()=>{
+  let subject="new-account", mismatch=false, exchangeCount=0;
+  const expiresAt=new Date(Date.now()+1800_000).toISOString();
+  const code="mca_v1."+"A".repeat(22)+"."+"B".repeat(43);
+  const access="mas_v1."+"C".repeat(22)+"."+"D".repeat(43);
+  const outbound=async request=>{
+    const url=new URL(request.url);
+    assert.equal(url.origin,BINDINGS.CLOUD_AUTH_ISSUER);
+    const identity={issuer:"mira:cloud-auth",subject,audience:ORIGIN+"/oauth-client",appId:BINDINGS.GUANLAN_APP_ID,expiresAt};
+    if(url.pathname==="/v1/oauth/token"){
+      exchangeCount++;
+      assert.equal(request.method,"POST");
+      const body=new URLSearchParams(await request.text());
+      assert.equal(body.get("code"),code);
+      assert.equal(body.get("client_id"),identity.audience);
+      return Response.json({...identity,access_token:access,token_type:"Bearer",expires_in:1800});
+    }
+    assert.equal(url.pathname,"/v1/oauth/application-session");
+    assert.equal(request.headers.get("authorization"),"Bearer "+access);
+    return Response.json({...identity,subject:mismatch?"other-account":subject});
+  };
+  await withWorker(async({mf,db})=>{
+    await seed(db);
+    async function login(){
+      const start=await mf.dispatchFetch(ORIGIN+"/auth/start",{redirect:"manual"});
+      assert.equal(start.status,302);
+      const state=new URL(start.headers.get("location")).searchParams.get("state");
+      const cookies=start.headers.getSetCookie().map(x=>x.split(";")[0]).join("; ");
+      return mf.dispatchFetch(ORIGIN+"/auth/callback?code="+code+"&state="+state,{headers:{cookie:cookies},redirect:"manual"});
+    }
+    function managementCookie(response){
+      return response.headers.getSetCookie().find(x=>x.startsWith("__Host-guanlan_manage="))?.split(";")[0];
+    }
+    let response=await login();
+    assert.equal(response.status,200);
+    assert.match(await response.text(),/业务空间已准备好/);
+    const cookie=managementCookie(response);
+    assert.ok(cookie);
+    assert.equal((await rows(db,"SELECT count(*) AS n FROM guanlan_accounts WHERE account_id=?",subject))[0].n,1);
+    const consumers=await rows(db,"SELECT account_id,consumer_id,created_at FROM guanlan_consumers WHERE account_id=?",subject);
+    assert.equal(consumers.length,1);
+    assert.equal(consumers[0].consumer_id,subject);
+    const snapshot=await mf.dispatchFetch(ORIGIN+"/manage/data",{headers:{cookie}});
+    assert.equal(snapshot.status,200);
+    assert.equal((await snapshot.json()).accountId,subject);
+    assert.equal((await post(mf,cookie,"level=account&op=upsert&sourceId=src-cf&intervalHours=4")).status,200);
+    response=await login();
+    assert.equal(response.status,200);
+    assert.deepEqual(await rows(db,"SELECT account_id,consumer_id,created_at FROM guanlan_consumers WHERE account_id=?",subject),consumers);
+    assert.deepEqual(await rows(db,"SELECT account_id,source_id,interval_hours FROM guanlan_account_subscriptions ORDER BY account_id"),[
+      {account_id:"account-b",source_id:"src-hn",interval_hours:3},
+      {account_id:"new-account",source_id:"src-cf",interval_hours:4}
+    ]);
+    subject="mismatch-account";mismatch=true;
+    response=await login();
+    assert.equal(response.status,502);
+    assert.equal(managementCookie(response),undefined);
+    assert.equal((await rows(db,"SELECT count(*) AS n FROM guanlan_accounts WHERE account_id=?",subject))[0].n,0);
+    mismatch=false;subject="local-owner:forged";
+    response=await login();
+    assert.equal(response.status,502);
+    assert.equal(managementCookie(response),undefined);
+    assert.equal((await rows(db,"SELECT count(*) AS n FROM guanlan_accounts WHERE account_id=?",subject))[0].n,0);
+    subject="rollback-account";
+    await db.prepare("CREATE TRIGGER provisioning_failure BEFORE INSERT ON guanlan_consumers WHEN NEW.account_id='rollback-account' BEGIN SELECT RAISE(FAIL,'test failure'); END").run();
+    response=await login();
+    assert.equal(response.status,503);
+    assert.match(await response.text(),/account_space_unavailable/);
+    assert.equal(managementCookie(response),undefined);
+    assert.equal((await rows(db,"SELECT count(*) AS n FROM guanlan_accounts WHERE account_id=?",subject))[0].n,0);
+    assert.equal(exchangeCount,5);
+  },outbound);
+});
+
+
+test("real workerd rejects revoked upstream sessions for both reading and mutation; issuer outage is retryable",async()=>{
+  const cookie=await sessionCookie();
+  let mode="valid";
+  await withWorker(async({mf,db})=>{
+    await seed(db);
+    assert.equal((await mf.dispatchFetch(ORIGIN+"/manage/data",{headers:{cookie}})).status,200);
+    mode="outage";
+    const unavailable=await mf.dispatchFetch(ORIGIN+"/manage/data",{headers:{cookie}});
+    assert.equal(unavailable.status,503);
+    assert.match(await unavailable.text(),/mira_id_unavailable/);
+    assert.equal(unavailable.headers.get("set-cookie"),null);
+    mode="valid";
+    assert.equal((await mf.dispatchFetch(ORIGIN+"/manage/data",{headers:{cookie}})).status,200);
+    mode="revoked";
+    assert.equal((await mf.dispatchFetch(ORIGIN+"/manage/data",{headers:{cookie}})).status,401);
+    assert.equal((await post(mf,cookie,"level=account&op=upsert&sourceId=src-cf&intervalHours=4")).status,401);
+    assert.equal((await rows(db,"SELECT COUNT(*) AS n FROM guanlan_account_subscriptions WHERE account_id='account-a'"))[0].n,0);
+  },async req=>mode==="outage"?new Response(null,{status:503}):mode==="revoked"?new Response(null,{status:401}):fixtureIssuer(req));
 });

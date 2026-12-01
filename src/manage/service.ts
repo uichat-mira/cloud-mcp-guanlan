@@ -19,6 +19,7 @@ export type ManagementSource = {
   readonly lastError: string | null;
   readonly lastCheckedAt: string | null;
   readonly retryCount: number | null;
+  readonly newsIngested24h: number | null;
   readonly accountIntervalHours: number | null;
   readonly consumerIntervalHours: number | null;
   readonly effectiveOrigin: ConfigurationOrigin | null;
@@ -55,6 +56,7 @@ type SourceRow = {
   retry_count: number;
 };
 type SubscriptionRow = { source_id: string; interval_hours: number };
+type RecentNewsCount = { source_id: string; count: number };
 
 function rowsOf<T>(result: D1Result<unknown> | undefined): T[] {
   if (!result?.success || !Array.isArray(result.results)) {
@@ -98,6 +100,13 @@ export async function readManagementSnapshot(
           FROM guanlan_consumer_subscriptions
          WHERE account_id = ? AND consumer_id = ?
       `).bind(subject.accountId, subject.consumerId),
+      // Use the existing ingested_at index; do not scan all historical news.
+      db.prepare(`
+        SELECT source_id, COUNT(*) AS count
+          FROM poc_news
+         WHERE ingested_at >= ?
+         GROUP BY source_id
+      `).bind(new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()),
     ]);
   } catch (error) {
     throw new ManagementReadError("storage_failure", "management_snapshot_failed", { cause: error });
@@ -106,6 +115,7 @@ export async function readManagementSnapshot(
   const sourceRows = rowsOf<SourceRow>(batch[0]);
   const accountRows = rowsOf<SubscriptionRow>(batch[1]);
   const consumerRows = rowsOf<SubscriptionRow>(batch[2]);
+  const recentNewsCounts = new Map(rowsOf<RecentNewsCount>(batch[3]).map(row => [row.source_id, row.count]));
 
   const sourceByUrl = new Map(sourceRows.map(row => [row.url, row]));
   const sourceById = new Map(sourceRows.map(row => [row.id, row]));
@@ -138,6 +148,7 @@ export async function readManagementSnapshot(
       lastError: row?.last_error ?? null,
       lastCheckedAt: row?.last_checked_at ?? null,
       retryCount: row?.retry_count ?? null,
+      newsIngested24h: row ? recentNewsCounts.get(row.id) ?? 0 : null,
       accountIntervalHours: row ? accountBySource.get(row.id) ?? null : null,
       consumerIntervalHours: row ? consumerBySource.get(row.id) ?? null : null,
       effectiveOrigin: effectiveSource?.origin ?? null,

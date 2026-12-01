@@ -17,6 +17,7 @@ import {
   MANAGEMENT_DATA_PATH,
   MANAGEMENT_SUBSCRIPTIONS_PATH,
   readManagementSession,
+  revokeManagementSession,
   type ManagementSessionEnv,
 } from "./session";
 
@@ -118,6 +119,9 @@ export async function handleManagementRequest(
     if(session.failure==="not_configured"){
       return failure(503,"管理界面未配置","观澜尚未配置 Web 管理会话密钥。","management_session_not_configured","/","返回观澜");
     }
+    if(session.failure==="upstream_unavailable"){
+      return failure(503,"暂不可用","当前无法确认 Mira ID 会话，请稍后重试。","mira_id_unavailable","/manage","重试");
+    }
     const headers=securityHeaders("text/plain; charset=utf-8");
     clearManagementSessionCookie(headers);
     if(request.method==="GET"&&url.pathname===MANAGEMENT_PATH){
@@ -155,6 +159,9 @@ export async function handleManagementRequest(
     }
     const headers=securityHeaders("text/plain; charset=utf-8");
     if(owner)await clearOwnerSession(request,env.DB,headers);
+    else if("accessToken" in session && !await revokeManagementSession(session.accessToken,env)){
+      return failure(503,"退出未完成","Mira ID 暂时无法撤销当前会话，请重试。","mira_id_logout_unavailable","/manage","重试");
+    }
     clearManagementSessionCookie(headers);
     return jsonResponse({ok:true},200,headers);
   }

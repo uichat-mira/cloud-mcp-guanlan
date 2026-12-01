@@ -120,10 +120,10 @@ test("a redirect response is recorded as an error and the Location is never fetc
 });
 
 test("an oversized body without Content-Length is stopped by the streamed limit", async () => {
-  // MAX_FEED_BYTES is 128 KiB; the stream is deliberately larger than that and
+  // MAX_FEED_BYTES is 1 MiB; the stream is deliberately larger than that and
   // the response declares no length, so only the real byte count can stop it.
   await withWorker(
-    async () => new Response(streamOf([new Uint8Array(200_000)])),
+    async () => new Response(streamOf([new Uint8Array(1_200_000)])),
     async ({ db, worker }) => {
       await seed(db, "feed-a", APPROVED);
       assert.equal((await tick(worker)).outcome, "ok");
@@ -135,9 +135,9 @@ test("an oversized body without Content-Length is stopped by the streamed limit"
   );
 });
 
-test("a declared Content-Length over the limit is rejected before the body is read", async () => {
+test("an oversized actual body with no complete article is not accepted", async () => {
   await withWorker(
-    async () => new Response("small", { headers: { "content-length": "190000" } }),
+    async () => new Response(streamOf([new Uint8Array(1_200_000)])),
     async ({ db, worker }) => {
       await seed(db, "feed-a", APPROVED);
       assert.equal((await tick(worker)).outcome, "ok");
