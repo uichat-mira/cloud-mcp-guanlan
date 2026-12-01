@@ -23,6 +23,19 @@ const cookieOf=r=>r.headers.getSetCookie().filter(c=>c.startsWith("__Host-guanla
 function get(mf,path,cookie=""){return mf.dispatchFetch(ORIGIN+path,{headers:{cookie},redirect:"manual"});}
 function post(mf,path,body,cookie="",origin=ORIGIN){return mf.dispatchFetch(ORIGIN+path,{method:"POST",headers:{origin,cookie,"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams(body).toString(),redirect:"manual"});}
 function verify(mf,appSecret){return mf.dispatchFetch(ORIGIN+"/mira/verify-registration",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({appId:APP,appSecret})});}
+test("Owner login document tolerates tracking parameters without relaxing API routing",async()=>{
+  const {mf}=await setup();
+  try{
+    const page=await get(mf,"/owner/login?utm_source=chatgpt.com");
+    assert.equal(page.status,200);
+    assert.match(page.headers.get("content-type"),/text\/html/);
+    assert.match(await page.text(),/management-root/);
+    assert.equal((await get(mf,"/owner/session?utm_source=chatgpt.com")).status,404);
+    assert.equal((await get(mf,"/owner/application?utm_source=chatgpt.com")).status,404);
+    const mutation=await mf.dispatchFetch(ORIGIN+"/owner/login?utm_source=chatgpt.com",{method:"POST"});
+    assert.equal(mutation.status,404);
+  }finally{await mf.dispose();}
+});
 test("Owner identity, mandatory password change, account isolation, secret rotation and logout on real workerd/D1",async()=>{
   const {mf,db}=await setup();
   try{
