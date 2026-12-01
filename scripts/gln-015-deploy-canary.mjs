@@ -91,6 +91,7 @@ const configPath = resolve(".gln015-canary.wrangler.json");
 const config = {
   name: workerName,
   main: "src/index.ts",
+  assets: { directory: "./dist/web" },
   compatibility_date: "2026-08-06",
   workers_dev: true,
   preview_urls: true,
@@ -134,6 +135,8 @@ try {
   // Only the one-way digest is deployed. A plaintext value may exist in the
   // ephemeral build environment solely to prove registration, but the Worker
   // never needs or stores it.
+  const build = spawnSync(process.platform === "win32" ? "npm.cmd" : "npm", ["run", "build"], { stdio: "inherit" });
+  if (build.status !== 0) throw new Error("management frontend build failed");
   run(["deploy"]);
 
   const base = resource.origin;
