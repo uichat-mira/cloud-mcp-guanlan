@@ -93,9 +93,6 @@ function App() {
   const active = managementTabs.find(item => item.id === tab)!;
   const sources = snapshot?.sources.filter(source => tab === "subscriptions" ? source.effectiveOrigin !== null : source.effectiveOrigin === null) ?? [];
   const selected = snapshot?.sources.find(source => source.url === modal?.source);
-  const description = tab === "subscriptions" ? "选择你关心的资讯来源，观澜会为你的 Mira 持续收集新闻。" :
-    tab === "discover" ? "浏览观澜已批准的公共来源。" :
-    tab === "interests" ? "当前仅可查看，编辑尚未开放。" : "管理当前观澜的账户身份与连接。";
   return <>
     {preview && <div className="preview-banner">视觉预览 · 示例数据 · 不连接真实账户或数据库 · 表单不可提交</div>}
     <main className="manage-shell">
@@ -106,7 +103,6 @@ function App() {
         <button key={item.id} aria-current={tab === item.id ? "page" : undefined} onClick={() => selectTab(item.id)}>{item.label}</button>
       )}</nav>
       <div className="workspace">
-        <section className="manage-hero"><div className="eyebrow">MY GUANLAN</div><h1>{active.label}</h1><p>{description}</p></section>
         {notice && <div className="notice" role="status">{notice}</div>}
         {error && <div className="notice error" role="alert">{error} {expired ? <a href="/auth/start">重新登录</a> : <button onClick={() => void refresh()} disabled={loading}>重试</button>}</div>}
         {loading ? <p role="status">正在读取配置…</p> : snapshot && <section className="manage-section" aria-label={active.label}>
@@ -116,7 +112,7 @@ function App() {
               <div className="empty">{tab === "subscriptions" ? <>还没有订阅。 <button className="text-action" onClick={() => selectTab("discover")}>发现新闻源 →</button></> : "当前目录中的来源均已订阅。"}</div>}</div>
             {tab === "discover" && <p className="effective">自定义 RSS / Atom 尚未开放。</p>}
           </>}
-          {tab === "interests" && <div className="interests">{snapshot.interests.length ? snapshot.interests.map((item, i) => <span className="interest" key={i}>{item.value}<small>{originLabel(item.origin)}</small></span>) : "暂无关注点"}</div>}
+          {tab === "interests" && <><div className="interests">{snapshot.interests.length ? snapshot.interests.map((item, i) => <span className="interest" key={i}>{item.value}<small>{originLabel(item.origin)}</small></span>) : "暂无关注点"}</div><p className="effective">编辑尚未开放。</p></>}
           {tab === "account" && <div className="settings-list">
             <div className="setting"><div><strong>Mira ID</strong><p>新闻订阅与阅读记忆归属于此账号。</p></div><code>{maskId(snapshot.accountId)}</code></div>
             <div className="setting"><div><strong>当前消费者</strong><p>当前与账号绑定；消费者管理尚未开放。</p></div><code>{maskId(snapshot.consumerId)}</code></div>

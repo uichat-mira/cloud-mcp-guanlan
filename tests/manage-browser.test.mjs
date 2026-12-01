@@ -19,6 +19,7 @@ test("real browser: independent tabs, client modal, keyboard, narrow screen, saf
     page.on("framenavigated", frame => { if (frame === page.mainFrame()) navigations++; });
     await page.goto(url + "?tab=subscriptions&utm_source=chatgpt.com");
     await page.getByRole("button",{name:"编辑订阅"}).first().waitFor();
+    assert.equal(await page.locator(".manage-hero").count(),0);
     await page.evaluate(() => { window.__guanlanDocument = "original"; });
     const firstUrl = page.url();
     await page.getByRole("button",{name:"编辑订阅"}).first().click();
@@ -33,7 +34,9 @@ test("real browser: independent tabs, client modal, keyboard, narrow screen, saf
     await dialog.waitFor({state:"hidden"});
     assert.equal(await page.getByRole("button",{name:"编辑订阅"}).first().evaluate(el=>el===document.activeElement),true);
     await page.getByRole("button",{name:"关注点",exact:true}).click();
-    await page.getByRole("heading",{name:"关注点",exact:true}).waitFor();
+    await page.getByRole("region",{name:"关注点",exact:true}).waitFor();
+    assert.equal(await page.locator(".manage-hero").count(),0);
+    assert.equal(await page.getByText("MY GUANLAN",{exact:true}).count(),0);
     assert.equal(await page.locator("article").count(),0);
     await page.getByRole("button",{name:"发现来源",exact:true}).click();
     await page.getByText("Cloudflare status Atom",{exact:true}).waitFor();
