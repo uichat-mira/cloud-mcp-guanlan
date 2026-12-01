@@ -19,6 +19,11 @@ test("real browser: independent tabs, client modal, keyboard, narrow screen, saf
     page.on("framenavigated", frame => { if (frame === page.mainFrame()) navigations++; });
     await page.goto(url + "?tab=subscriptions&utm_source=chatgpt.com");
     await page.getByRole("button",{name:"编辑订阅"}).first().waitFor();
+    const sourceCards = page.locator(".source-list > article");
+    assert.equal(await sourceCards.count(),2);
+    assert.equal(await sourceCards.first().evaluate(el=>getComputedStyle(el).borderRadius),"8px");
+    assert.equal(await sourceCards.first().evaluate(el=>getComputedStyle(el).borderTopWidth),"1px");
+    assert.equal(await page.locator(".source-list").evaluate(el=>getComputedStyle(el).borderTopWidth),"0px");
     assert.equal(await page.locator(".manage-hero").count(),0);
     await page.evaluate(() => { window.__guanlanDocument = "original"; });
     const firstUrl = page.url();
