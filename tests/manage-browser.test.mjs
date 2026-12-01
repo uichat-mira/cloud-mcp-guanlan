@@ -35,16 +35,16 @@ test("real browser: independent tabs, client modal, keyboard, narrow screen, saf
     await page.keyboard.press("Escape");
     await dialog.waitFor({state:"hidden"});
     assert.equal(await page.getByRole("button",{name:"编辑订阅"}).first().evaluate(el=>el===document.activeElement),true);
-    await page.getByRole("button",{name:"关注点",exact:true}).click();
-    await page.getByRole("region",{name:"关注点",exact:true}).waitFor();
+    await page.getByRole("navigation",{name:"我的观澜"}).getByRole("button",{name:"关注",exact:true}).click();
+    await page.getByRole("region",{name:"关注",exact:true}).waitFor();
     assert.equal(await page.locator(".manage-hero").count(),0);
     assert.equal(await page.getByText("MY GUANLAN",{exact:true}).count(),0);
     assert.equal(await page.locator("article").count(),0);
-    await page.getByRole("button",{name:"发现来源",exact:true}).click();
+    await page.getByRole("navigation",{name:"我的观澜"}).getByRole("button",{name:"发现",exact:true}).click();
     await page.getByText("Cloudflare status Atom",{exact:true}).waitFor();
     assert.equal(await page.getByText("Hacker News RSS (5 items)",{exact:true}).count(),0);
     assert.equal(await page.evaluate(() => window.__guanlanDocument), "original");
-    await page.getByRole("button",{name:"我的新闻源",exact:true}).click();
+    await page.getByRole("navigation",{name:"我的观澜"}).getByRole("button",{name:"订阅",exact:true}).click();
     await page.getByRole("button",{name:"采集详情"}).last().click();
     await dialog.getByText("feed_http_503",{exact:true}).waitFor();
     await dialog.getByRole("button",{name:"关闭",exact:true}).click();
@@ -100,7 +100,7 @@ test("Owner application information uses an independent tab, single instance car
     const page=await browser.newPage({viewport:{width:390,height:844}});
     const url="http://127.0.0.1:"+server.address().port+"/manage";
     await page.goto(url);
-    await page.getByRole("button",{name:"应用管理",exact:true}).click();
+    await page.getByRole("navigation",{name:"我的观澜"}).getByRole("button",{name:"应用",exact:true}).click();
     const instance=page.getByRole("region",{name:"当前应用实例"});
     await instance.getByText("guanlan.tomz.io",{exact:true}).waitFor();
     assert.equal(await page.getByRole("region",{name:"当前应用实例"}).count(),1);
@@ -115,7 +115,7 @@ test("Owner application information uses an independent tab, single instance car
     await page.getByRole("dialog").waitFor({state:"hidden"});
     await page.route("**/manage/data",route=>route.fulfill({json:previewSnapshot}));
     await page.reload();
-    await page.getByRole("button",{name:"我的新闻源",exact:true}).waitFor();
-    assert.equal(await page.getByRole("button",{name:"应用管理",exact:true}).count(),0);
+    await page.getByRole("navigation",{name:"我的观澜"}).getByRole("button",{name:"订阅",exact:true}).waitFor();
+    assert.equal(await page.getByRole("navigation",{name:"我的观澜"}).getByRole("button",{name:"应用",exact:true}).count(),0);
   } finally {await browser?.close();server.close();}
 });

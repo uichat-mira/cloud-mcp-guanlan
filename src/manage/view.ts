@@ -1,9 +1,9 @@
 export const managementTabs = [
-  { id: "subscriptions", label: "我的新闻源" },
-  { id: "discover", label: "发现来源" },
-  { id: "interests", label: "关注点" },
-  { id: "account", label: "账号设置" },
-  { id: "applications", label: "应用管理" },
+  { id: "subscriptions", label: "订阅" },
+  { id: "discover", label: "发现" },
+  { id: "interests", label: "关注" },
+  { id: "account", label: "账号" },
+  { id: "applications", label: "应用" },
 ] as const;
 
 export type ManagementTab = typeof managementTabs[number]["id"];
