@@ -49,14 +49,21 @@ export function Applications({preview}:{preview:boolean}){
   }
   if(!info)return <p role={error?"alert":"status"}>{error||"正在读取实例…"}</p>;
   return <div className="application-view">
-    <section className="instance-card" aria-label="当前应用实例">
-      <div className="instance-fields">
-        <div className="setting"><div><strong>APP ID</strong><p><code>{info.appId}</code></p></div><button className="text-action" onClick={()=>void copy(info.appId)}>{copied?"已复制":"复制"}</button></div>
-        <div className="setting"><div><strong>Origin</strong><p><code>{info.origin}</code></p></div></div>
-        <div className="setting"><div><strong>AppSecret</strong><p>{info.secret.kind==="bootstrap"?"初始凭据有效，原明文不可恢复。":"已轮换，仅生成时显示明文。"}</p>{info.secret.rotatedAt&&<p>{new Date(info.secret.rotatedAt).toLocaleString("zh-CN")}</p>}</div><span className="badge good">当前有效</span></div>
+    <section className="instance-fields" aria-label="当前应用实例">
+      <div className="credential-field">
+        <span className="credential-label">APP ID</span>
+        <div className="credential-value"><span>{info.appId}</span><button className="text-action" onClick={()=>void copy(info.appId)}>{copied?"已复制":"复制"}</button></div>
+      </div>
+      <div className="credential-field">
+        <span className="credential-label">Origin</span>
+        <div className="credential-value"><a href={info.origin} target="_blank" rel="noreferrer">{info.origin}</a></div>
+      </div>
+      <div className="credential-field">
+        <span className="credential-label">AppSecret</span>
+        <div className="credential-value"><span aria-label="密钥明文不可恢复">••••••••••••••••</span><button className="text-action" aria-label="轮换 AppSecret" onClick={()=>open("rotate")}>轮换</button></div>
+        <p className="credential-note">明文仅生成时显示。{info.secret.rotatedAt&&" 最近轮换："+new Date(info.secret.rotatedAt).toLocaleString("zh-CN")}</p>
       </div>
       {error&&!dialog&&<p role="alert" className="effective">{error}</p>}
-      <button className="primary" onClick={()=>open("rotate")}>轮换 AppSecret</button>
     </section>
     <Dialog.Root open={dialog!==null} onOpenChange={v=>{if(!v)close();}}>
       {dialog&&<Dialog.Portal><Dialog.Overlay className="modal-backdrop"/><Dialog.Content className="management-modal" onEscapeKeyDown={e=>{if(busy)e.preventDefault();}} onInteractOutside={e=>{if(busy)e.preventDefault();}}>

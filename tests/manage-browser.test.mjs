@@ -104,7 +104,7 @@ test("real browser: independent tabs, client modal, keyboard, narrow screen, saf
 });
 
 
-test("Owner application information uses an independent tab, single instance card and real dialog; ordinary users have no entry", async () => {
+test("Owner application information uses an independent tab, flat credential fields and real dialog; ordinary users have no entry", async () => {
   const server = createPreviewServer().listen(0,"127.0.0.1");
   await once(server,"listening");
   let browser;
@@ -120,6 +120,10 @@ test("Owner application information uses an independent tab, single instance car
     assert.equal(await page.getByRole("button",{name:/观澜 Guanlan.*管理/}).count(),0);
     assert.equal(await instance.getByRole("button",{name:"复制",exact:true}).count(),1);
     assert.equal(await instance.locator("img").count(),0);
+    const style=await instance.evaluate(el=>({background:getComputedStyle(el).backgroundColor,border:getComputedStyle(el).borderTopWidth,padding:getComputedStyle(el).paddingLeft}));
+    assert.deepEqual(style,{background:"rgba(0, 0, 0, 0)",border:"0px",padding:"0px"});
+    assert.equal(await instance.getByText("••••••••••••••••",{exact:true}).count(),1);
+    assert.equal(await instance.locator("button.primary").count(),0);
     assert.equal(await instance.getByText("观澜 Guanlan",{exact:true}).count(),0);
     assert.equal(await instance.getByText("Origin",{exact:true}).count(),1);
     assert.equal(await instance.getByText("https://guanlan.tomz.io",{exact:true}).count(),1);
