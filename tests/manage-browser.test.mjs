@@ -92,6 +92,17 @@ test("real browser: independent tabs, client modal, keyboard, narrow screen, saf
     const navBox=await nav.boundingBox(), workspaceBox=await page.locator(".workspace").boundingBox();
     assert.ok(navBox.x+navBox.width<=workspaceBox.x);
     assert.ok(Math.abs(navBox.y-workspaceBox.y)<=1);
+    const headerBox=await page.locator(".manage-top").boundingBox();
+    assert.ok(Math.abs(headerBox.x+headerBox.width-workspaceBox.x-workspaceBox.width)<=1);
+    const navLabels=["发现","关注","账号","订阅"];
+    for(const label of navLabels){
+      await nav.getByRole("button",{name:label,exact:true}).click();
+      const panel=page.getByRole("region",{name:label,exact:true});
+      await panel.waitFor();
+      const bounds=await panel.boundingBox();
+      assert.ok(Math.abs(bounds.x-workspaceBox.x)<=1);
+      assert.ok(Math.abs(bounds.width-workspaceBox.width)<=1);
+    }
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
     await page.getByRole("button",{name:"编辑订阅"}).first().click();
     await dialog.waitFor();
