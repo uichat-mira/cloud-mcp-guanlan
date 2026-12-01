@@ -1,7 +1,7 @@
 export const OWNER_PREFIX = "local-owner:";
 export const OWNER_COOKIE = "__Host-guanlan_owner";
 const ITERATIONS = 100_000;
-const TTL_SECONDS = 900;
+const TTL_SECONDS = 8 * 60 * 60;
 const encoder = new TextEncoder();
 export type OwnerEnv = { DB: D1Database; GUANLAN_OWNER_INITIAL_PASSWORD?: string };
 export type OwnerRow = { app_id: string; account_id: string; salt: string; password_hash: string; version: number; must_change: number };
@@ -84,11 +84,11 @@ export async function issueOwnerSession(db:D1Database,row:OwnerRow,headers:Heade
   if(results[1]?.meta.changes!==1)throw new Error("owner_credential_changed");
   headers.append("set-cookie",cookie(token,TTL_SECONDS));
 }
-export async function readOwnerSession(request:Request,db:D1Database,appId:string):Promise<OwnerRow|null>{
+export async function readOwnerSession(request:Request,db:D1Database,appId:string):Promise<(OwnerRow & {expires_at:number})|null>{
   const token=tokenFrom(request);
   if(!token)return null;
-  return db.prepare(`SELECT o.app_id,o.account_id,o.salt,o.password_hash,o.version,o.must_change FROM guanlan_owner o
-    JOIN guanlan_owner_sessions s ON s.credential_version=o.version WHERE o.id=1 AND o.app_id=? AND s.token_hash=? AND s.expires_at>?`).bind(appId,await digest(token),Date.now()).first<OwnerRow>();
+  return db.prepare(`SELECT o.app_id,o.account_id,o.salt,o.password_hash,o.version,o.must_change,s.expires_at FROM guanlan_owner o
+    JOIN guanlan_owner_sessions s ON s.credential_version=o.version WHERE o.id=1 AND o.app_id=? AND s.token_hash=? AND s.expires_at>?`).bind(appId,await digest(token),Date.now()).first<OwnerRow & {expires_at:number}>();
 }
 export async function clearOwnerSession(request:Request,db:D1Database,headers:Headers){
   const token=tokenFrom(request);

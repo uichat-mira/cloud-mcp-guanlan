@@ -10,7 +10,7 @@ function headers(type="application/json; charset=utf-8"){
   return new Headers({"content-type":type,"cache-control":"no-store","pragma":"no-cache","x-content-type-options":"nosniff","referrer-policy":"no-referrer","content-security-policy":"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"});
 }
 function json(value:unknown,status=200,h=headers()){return new Response(JSON.stringify(value),{status,headers:h});}
-const deny=()=>json({error:"owner_required",message:"需要有效的 Owner 身份。"},403);
+const deny=()=>json({error:"owner_required",message:"需要有效的管理员身份。"},403);
 const invalid=()=>json({error:"invalid_input",message:"请检查输入。"},400);
 async function form(request:Request,keys:readonly string[]):Promise<URLSearchParams|null>{
   if(request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase()!=="application/x-www-form-urlencoded")return null;
@@ -35,7 +35,7 @@ export async function handleOwnerRequest(request:Request,env:OwnerRouteEnv):Prom
     if(url.pathname==="/owner/login"&&request.method==="POST"){
       const fields=await form(request,["login","password"]);if(!fields)return invalid();
       const row=await authenticateOwner(env,instance.appId,fields.get("login")!,fields.get("password")!);
-      if(!row)return json({error:"invalid_credentials",message:"登录失败，或尝试次数过多。"},401);
+      if(!row)return json({error:"invalid_credentials",message:"管理员账号或密码不正确、尚未配置初始密码，或尝试次数过多。"},401);
       const h=headers();await clearOwnerSession(request,env.DB,h);clearManagementSessionCookie(h);await issueOwnerSession(env.DB,row,h);
       return json({mustChange:row.must_change===1},200,h);
     }
