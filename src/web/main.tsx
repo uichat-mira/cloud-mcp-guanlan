@@ -99,7 +99,7 @@ function App() {
   return <>
     {preview && <div className="preview-banner">视觉预览 · 示例数据 · 不连接真实账户或数据库 · 表单不可提交</div>}
     <main className="manage-shell manage-layout">
-      <header className="manage-top"><a className="manage-brand" href="/"><img src="/favicon.svg" alt=""/><span>观澜 <small>Guanlan</small></span></a>
+      <header className="manage-top"><a className="manage-brand" href="/"><img src="/brand/icon/icon-120.png" alt=""/><span>观澜 <small>Guanlan</small></span></a>
         <AccountMenu label={snapshot?.role==="owner"?"Owner":"Mira ID"} disabled={busy || preview || expired || loading || !snapshot} onAccount={() => selectTab("account")} onLogout={() => void signOut()}/>
       </header>
       <nav className="manage-nav" aria-label="我的观澜">{managementTabs.filter(item=>item.id!=="applications"||snapshot?.role==="owner").map(item =>

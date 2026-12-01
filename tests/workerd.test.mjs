@@ -96,3 +96,43 @@ test("oversized valid feed commits complete articles and schedules normally; rep
   assert.equal((await db.prepare("SELECT count(*) AS n FROM poc_news").first()).n,2);
  });
 });
+
+test("real workerd serves the declared brand icon and keeps the internal brand kit private", async () => {
+  const origin = "https://guanlan.example";
+  const mf = new Miniflare({
+    modules: true, scriptPath: "dist/worker.mjs", compatibilityDate: "2026-08-06", cf: false,
+    d1Databases: { DB: TEST_ID },
+    assets: { directory: "dist/web", routerConfig: { has_user_worker: true } },
+    bindings: {
+      GUANLAN_APP_ID: "guanlan.brand.test",
+      GUANLAN_APP_SECRET_SHA256: "a".repeat(64),
+      GUANLAN_MANIFEST_REVISION: "2",
+      MCP_RESOURCE_URL: origin + "/mcp",
+    },
+  });
+  try {
+    const discovery = await mf.dispatchFetch(origin + "/.well-known/mira-application");
+    assert.equal(discovery.status, 200);
+    const manifest = await discovery.json();
+    assert.equal(manifest.iconUrl, origin + "/brand/icon/icon-120.png");
+    assert.equal(manifest.manifestRevision, 2);
+    for (const [path, type] of [
+      ["/brand/icon/icon-120.png", "image/png"],
+      ["/brand/logo/lockup-light-640.webp", "image/webp"],
+      ["/brand/logo/lockup-dark-640.webp", "image/webp"],
+      ["/brand/social/og-1200x630.png", "image/png"],
+      ["/favicon.ico", "image/"],
+    ]) {
+      const response = await mf.dispatchFetch(origin + path);
+      assert.equal(response.status, 200, path);
+      assert.ok(response.headers.get("content-type")?.startsWith(type), path);
+      assert.deepEqual(Buffer.from(await response.arrayBuffer()), await readFile("public" + path));
+    }
+    const home = await mf.dispatchFetch(origin + "/");
+    assert.equal(home.status, 200);
+    assert.match(await home.text(), /https:\/\/guanlan\.example\/brand\/social\/og-1200x630\.png/);
+    for (const path of ["/brand", "/brand/preview.html", "/brand/source/approved-reference.png", "/favicon.svg"]) {
+      assert.equal((await mf.dispatchFetch(origin + path)).status, 404, path);
+    }
+  } finally { await mf.dispose(); }
+});

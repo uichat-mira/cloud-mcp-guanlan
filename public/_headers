@@ -2,3 +2,13 @@
   Cache-Control: no-cache
 /guanlan-assets/management.css
   Cache-Control: no-cache
+
+/brand/*
+  Cache-Control: public, max-age=300
+  X-Content-Type-Options: nosniff
+/favicon.ico
+  Cache-Control: public, max-age=300
+/favicon.png
+  Cache-Control: public, max-age=300
+/apple-touch-icon.png
+  Cache-Control: public, max-age=300

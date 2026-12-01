@@ -1,41 +1,35 @@
-# 观澜 Guanlan · Web 品牌物料
+# 观澜 Guanlan · Web 品牌资产包
 
-这套物料用于观澜 Web、Mira ID 应用展示、favicon、社交分享和产品文档。视觉核心不是“新闻眼睛”，而是 **地平线 / 远山 / 水面**：持续观察、保持距离、留下脉络。
+基于已确认的「信息剪报与波浪」精修稿。保留原图形和字形，透明底提取后生成各尺寸，深色组合标仅调整文字颜色。原始生成稿保留在 `source/`，不是需要发布的资源。现有产品 Token 原样沿用；图标保留原稿的实际色调。所有成品均为栅格图像，不冒充可编辑矢量源；512px 等大尺寸由原始裁切插值，非原生矢量导出。
 
-## 标志
+## 接入路径
 
-- assets/guanlan-mark.svg：主图形标志，优先使用。
-- assets/guanlan-lockup-light.svg：浅色背景中英组合标。
-- assets/guanlan-lockup-dark.svg：深色背景中英组合标。
-- assets/guanlan-mark-16..1024.png：常用栅格尺寸。
-- assets/guanlan-mark-256/512/1024.webp：WebP 应用图标。
-- assets/favicon.ico：浏览器兼容 favicon。
-- assets/guanlan-og-1200x630.png|webp|svg：社交分享卡。
+仓库根目录的 public/ 是正式物料单一来源，由 Vite 复制到 dist/web，通过现有 Workers 静态资源配置同源发布。内部预览与 source 位于本文档目录，不进入运行时构建。以下为本次开发分支的正式资产路由；生产仍须另行发布验收。
 
-## 色彩
+| 资源 | 路径 |
+|---|---|
+| Mira ID / Mobile 应用图标 | `/brand/icon/icon-120.png` |
+| 常用图标 | `/brand/icon/icon-{16,32,48,64,120,128,180,192,256,384,512}.png` |
+| 浅色横标 | `/brand/logo/lockup-light-640.webp` |
+| 深色横标 | `/brand/logo/lockup-dark-640.webp` |
+| favicon | `/favicon.ico` 或 `/favicon.png` |
+| Apple touch icon | `/apple-touch-icon.png` |
+| 分享卡 | `/brand/social/og-1200x630.png` |
 
-| Token | Hex | 用途 |
-| --- | --- | --- |
-| Ink | #171B25 | 正文、深色字 |
-| Deep | #173B59 | 深海 / 深色背景 |
-| Ocean | #2F5E85 | 品牌蓝 |
-| Mist | #8FB3C9 | 雾蓝辅助 |
-| Cream | #F5F3EF | 主背景 |
-| Dawn | #F7D6B8 | 晨金高光 |
-| Paper | #FFF9F2 | 暖白文字 |
+HTML：
 
-## 字体
+```html
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta property="og:image" content="https://guanlan.tomz.io/brand/social/og-1200x630.png">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="/brand/logo/lockup-dark-640.webp">
+  <img src="/brand/logo/lockup-light-640.webp" alt="观澜 Guanlan" width="160">
+</picture>
+```
 
-- 中文展示：Songti SC / STSong / Noto Serif CJK SC
-- 英文展示：Iowan Old Style / Georgia
-- UI 正文：Inter / PingFang SC / system-ui
+Mira application manifest 顶层：`iconUrl: instance.origin + "/brand/icon/icon-120.png"`。使用绝对同源 HTTPS 地址。品牌图标单独变更遵循 Mira ID V1 icon-only 刷新规则；若同时修改 riskHints 等声明，必须走正常 revision 规则。
 
-## 用法
+上线前核验 HTTP 200、正确 Content-Type、图像实际尺寸及无鉴权可读；在 Mira ID 已认证目录验证 appIconUrl，并在 Mobile 小尺寸验证。已有品牌页删除不影响公开资产访问。`preview.html` 只供内部核对，不部署。
 
-1. 图形标志可以独立作为 favicon、Mira ID 应用图标和插件图标。
-2. 横版组合标用于官网、授权页、文档与应用列表；不要重新排字或拉伸图标。
-3. 品牌图形不要叠加“眼睛、RSS、新闻纸”等第二套符号。
-4. 浅色界面以 Cream / Ink 为主；深色界面以 Deep / Paper 为主，Dawn 只做点睛。
-5. Tagline：**观世界 · 识时势**。这是品牌语，不代表观澜替 Agent 做价值判断。
-
-运行时代码中的页面与 /brand 预览使用相同视觉语义；本目录是可交付的静态资产包。
+本次仅接入品牌物料、首页和现有页面品牌标识及 manifest iconUrl；不改变认证、业务权限、实例身份或授权。

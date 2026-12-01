@@ -1,3 +1,4 @@
+import brandTokens from "../../public/brand/tokens.json";
 import {
   DECIDE_TOOL_NAME,
   NEWS_TOOL_NAME,
@@ -71,6 +72,7 @@ export function applicationManifest(
     projectId: "guanlan",
     name: "观澜 Guanlan",
     homeUrl: instance.origin + "/",
+    iconUrl: instance.origin + brandTokens.assets.icon,
     manifestRevision: instance.revision,
     oauth: {
       clientId: instance.clientId,

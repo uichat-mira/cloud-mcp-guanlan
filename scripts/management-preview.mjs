@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { renderManagementPage } from "../dist/manage.mjs";
-import { guanlanBrandAsset, renderGuanlanHomePage } from "../dist/brand.mjs";
+import { renderGuanlanHomePage } from "../dist/brand.mjs";
 
 const base = {
   registered: true,
@@ -55,15 +55,14 @@ export function createPreviewServer() {
       res.setHeader("Content-Type", "text/html; charset=utf-8");
       res.end(renderGuanlanHomePage().replace('href="/auth/start"', 'href="/manage"').replace("通过 Mira ID 连接观澜", "查看管理界面预览")); return;
     }
-    if (path === "/favicon.svg") {
-      const asset = guanlanBrandAsset("guanlan-mark.svg");
-      res.setHeader("Content-Type", asset.contentType); res.end(asset.body); return;
-    }
-    if (path === "/guanlan-assets/management.js" || path === "/guanlan-assets/management.css") {
+    // Preview only the real built public assets, never docs or source material.
+    const brandAsset = /^(?:\/brand\/(?:icon\/icon-\d+\.(?:png|webp)|logo\/lockup-(?:light|dark)-\d+\.(?:png|webp)|social\/og-1200x630\.(?:png|webp)|tokens\.json)|\/favicon\.(?:ico|png)|\/apple-touch-icon\.png)$/.test(path);
+    if (brandAsset || path === "/guanlan-assets/management.js" || path === "/guanlan-assets/management.css") {
       try {
         const bytes = await readFile(resolve("dist/web", path.slice(1)));
-        res.setHeader("Content-Type", path.endsWith(".js") ? "text/javascript; charset=utf-8" : "text/css; charset=utf-8");
-        res.end(bytes); return;
+        const extension = path.split(".").at(-1);
+        const types = {png:"image/png",webp:"image/webp",ico:"image/x-icon",json:"application/json; charset=utf-8",js:"text/javascript; charset=utf-8",css:"text/css; charset=utf-8"};
+        res.setHeader("Content-Type", types[extension]); res.end(bytes); return;
       } catch {}
     }
     res.writeHead(404); res.end("Preview route not found");
