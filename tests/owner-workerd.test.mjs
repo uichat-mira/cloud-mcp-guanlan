@@ -8,8 +8,15 @@ const ORIGIN="https://guanlan.example", APP="guanlan.owner.test";
 const bootstrap="fixture-bootstrap-secret-for-test", initial="fixture-initial-owner-password", replacement="fixture-replacement-password", next="fixture-next-owner-password";
 const bindings={GUANLAN_APP_ID:APP,GUANLAN_APP_SECRET_SHA256:createHash("sha256").update(bootstrap).digest("hex"),GUANLAN_MANIFEST_REVISION:"1",MCP_RESOURCE_URL:ORIGIN+"/mcp",GUANLAN_WEB_SESSION_SECRET:"M".repeat(43),GUANLAN_OWNER_INITIAL_PASSWORD:initial};
 const stamp=new Date().toISOString();
+const fixtureToken="mas_v1."+"A".repeat(22)+"."+"B".repeat(43);
+let fixtureIdentity;
+bindings.CLOUD_AUTH_ISSUER="https://auth.example.com";
 async function setup(){
-  const mf=new Miniflare({modules:true,scriptPath:"dist/worker.mjs",compatibilityDate:"2026-08-06",cf:false,bindings,d1Databases:{DB:"00000000-0000-4000-8000-000000000117"}});
+  const mf=new Miniflare({modules:true,scriptPath:"dist/worker.mjs",compatibilityDate:"2026-08-06",cf:false,bindings,outboundService:async req=>{
+    assert.equal(req.url,"https://auth.example.com/v1/oauth/application-session");
+    assert.equal(req.headers.get("authorization"),"Bearer "+fixtureToken);
+    return Response.json(fixtureIdentity);
+  },d1Databases:{DB:"00000000-0000-4000-8000-000000000117"}});
   const db=await mf.getD1Database("DB");
   for(const path of ["0001_poc","0002_source_leases","0003_guanlan_accounts","0004_consumer_news_state","0005_guanlan_registration_receipts","0006_owner_management"]){
     const sql=await readFile("migrations/"+path+".sql","utf8");
@@ -55,13 +62,14 @@ test("Owner identity, mandatory password change, account isolation, secret rotat
     const ownData=await (await get(mf,"/manage/data",owner)).json();
     assert.equal(ownData.role,"owner");assert.match(ownData.accountId,/^local-owner:/);assert.equal(ownData.accountId,ownData.consumerId);
     const identity={issuer:"mira:cloud-auth",subject:"mira-user",audience:ORIGIN+"/oauth-client",appId:APP,expiresAt:new Date(Date.now()+600000).toISOString()};
-    const h=new Headers();assert.equal(await issueManagementSessionCookie(h,identity,bindings),true);
+    fixtureIdentity=identity;
+    const h=new Headers();assert.equal(await issueManagementSessionCookie(h,identity,bindings,fixtureToken),true);
     const mira=h.get("set-cookie").split(";")[0];
     assert.equal((await get(mf,"/owner/application",mira)).status,403);
     assert.equal((await post(mf,"/owner/application/rotate",{password:replacement,version:0},mira)).status,403);
     const privateData=await (await get(mf,"/manage/data",mira)).json();
     assert.equal(privateData.accountId,"mira-user");assert.equal(privateData.role,undefined);
-    assert.equal(await issueManagementSessionCookie(new Headers(),{...identity,subject:ownData.accountId},bindings),false);
+    assert.equal(await issueManagementSessionCookie(new Headers(),{...identity,subject:ownData.accountId},bindings,fixtureToken),false);
     const before=await (await get(mf,"/owner/application",owner)).json();
     assert.equal(before.appId,APP);assert.deepEqual(before.secret,{kind:"bootstrap",version:0,rotatedAt:null});
     assert.equal(JSON.stringify(before).includes(bootstrap),false);

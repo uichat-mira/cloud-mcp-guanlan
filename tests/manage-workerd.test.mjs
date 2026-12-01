@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { Miniflare } from "miniflare";
 import { issueManagementSessionCookie } from "../dist/manage.mjs";
@@ -28,6 +28,22 @@ const HN = "https://hnrss.org/newest?count=5";
 const LEGACY = "https://example.com/legacy.xml";
 const stamp = "2026-11-27T04:00:00.000Z";
 
+// Isolated test issuer; production app uses the real configured HTTPS issuer.
+const sessions=new Map();
+async function fixtureIssuer(request){
+  const url=new URL(request.url);
+  assert.equal(url.origin,BINDINGS.CLOUD_AUTH_ISSUER);
+  const token=request.headers.get("authorization")?.replace(/^Bearer /,"");
+  if(!sessions.has(token)) return new Response(null,{status:401});
+  if(url.pathname==="/v1/oauth/application-session/logout"){
+    assert.equal(request.method,"POST");
+    sessions.delete(token);
+    return new Response(null,{status:204});
+  }
+  assert.equal(url.pathname,"/v1/oauth/application-session");
+  return Response.json(sessions.get(token));
+}
+
 async function withWorker(run, outboundService) {
   const mf = new Miniflare({
     modules: true,
@@ -35,7 +51,7 @@ async function withWorker(run, outboundService) {
     compatibilityDate: "2026-08-06",
     cf: false,
     bindings: BINDINGS,
-    ...(outboundService ? {outboundService} : {}),
+    outboundService:outboundService??fixtureIssuer,
     d1Databases: { DB: "00000000-0000-4000-8000-000000000116" },
   });
   try {
@@ -89,13 +105,16 @@ async function seed(db) {
 
 async function sessionCookie(subject="account-a") {
   const headers = new Headers();
-  const issued = await issueManagementSessionCookie(headers, {
-    issuer: "mira:cloud-auth",
+  const identity={
+    issuer:"mira:cloud-auth",
     subject,
-    audience: ORIGIN + "/oauth-client",
-    appId: BINDINGS.GUANLAN_APP_ID,
-    expiresAt: new Date(Date.now() + 30 * 60_000).toISOString(),
-  }, BINDINGS);
+    audience:ORIGIN+"/oauth-client",
+    appId:BINDINGS.GUANLAN_APP_ID,
+    expiresAt:new Date(Date.now()+30*60_000).toISOString(),
+  };
+  const token="mas_v1."+randomBytes(16).toString("base64url")+"."+randomBytes(32).toString("base64url");
+  sessions.set(token,identity);
+  const issued=await issueManagementSessionCookie(headers,identity,BINDINGS,token);
   assert.equal(issued, true);
   return headers.get("set-cookie").split(";")[0];
 }
@@ -274,6 +293,7 @@ test("management logout preserves origin checks and clears the session cookie", 
     assert.equal(result.status,200);
     assert.deepEqual(await result.json(),{ok:true});
     assert.match(result.headers.get("set-cookie"), /Max-Age=0/i);
+    assert.equal((await mf.dispatchFetch(ORIGIN+"/manage/data",{headers:{cookie}})).status,401);
   });
 });
 
@@ -349,4 +369,25 @@ test("real workerd: confirmed OAuth initializes an isolated account and default 
     assert.equal((await rows(db,"SELECT count(*) AS n FROM guanlan_accounts WHERE account_id=?",subject))[0].n,0);
     assert.equal(exchangeCount,5);
   },outbound);
+});
+
+
+test("real workerd rejects revoked upstream sessions for both reading and mutation; issuer outage is retryable",async()=>{
+  const cookie=await sessionCookie();
+  let mode="valid";
+  await withWorker(async({mf,db})=>{
+    await seed(db);
+    assert.equal((await mf.dispatchFetch(ORIGIN+"/manage/data",{headers:{cookie}})).status,200);
+    mode="outage";
+    const unavailable=await mf.dispatchFetch(ORIGIN+"/manage/data",{headers:{cookie}});
+    assert.equal(unavailable.status,503);
+    assert.match(await unavailable.text(),/mira_id_unavailable/);
+    assert.equal(unavailable.headers.get("set-cookie"),null);
+    mode="valid";
+    assert.equal((await mf.dispatchFetch(ORIGIN+"/manage/data",{headers:{cookie}})).status,200);
+    mode="revoked";
+    assert.equal((await mf.dispatchFetch(ORIGIN+"/manage/data",{headers:{cookie}})).status,401);
+    assert.equal((await post(mf,cookie,"level=account&op=upsert&sourceId=src-cf&intervalHours=4")).status,401);
+    assert.equal((await rows(db,"SELECT COUNT(*) AS n FROM guanlan_account_subscriptions WHERE account_id='account-a'"))[0].n,0);
+  },async req=>mode==="outage"?new Response(null,{status:503}):mode==="revoked"?new Response(null,{status:401}):fixtureIssuer(req));
 });

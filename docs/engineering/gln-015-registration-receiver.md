@@ -135,4 +135,4 @@ manifest 只保存这些 tool name 的引用与可选治理提示；输入/输�
 
 公开 manifest 实际读取：正式域名 guanlan.tomz.io / revision 2 / news / mcp@2026-07-28 / guanlan.read + guanlan.write；本地 localhost:18737 / guanlan.local.dev / revision 1，保持独立实例。本地没有 CLOUD_AUTH_ISSUER/JWKS 绑定；正式登记需要 Mira ID 服务端访问规范公网 HTTPS origin，不能让线上 ID 注册 localhost，也不能将本地 fixture 冒充正式账号。保留正式域名的原版本，不开启生产 Cron，不部署、不轮换真实凭据、不修改现有用户数据。
 
-待真实验收：维护者本人登记/授权正式实例；实际已登记设备获取 V1 news 短票并调用真实资源，核对隔离和撤销。当前短时本地签名管理会话在回调确认后不再在线复核 Mira ID；Cloud Auth 当前 OAuth V1 文档要求受保护业务操作复核应用会话有效性，现有 GLN-015 不持久化临时 token 与管理会话设计之间需要明确后续安全合同，不能声称已实现即时 Web 撤权。MCP 独立短票按 exp 到期。上述生产验证缺口不妨碍本地阶段五功能施工，但不得作为真实线上验收通过。
+待真实验收：维护者本人登记/授权正式实例；实际已登记设备获取 V1 news 短票并调用真实资源，核对隔离和撤销。Web 管理会话原 15 分钟本地签名方案已按维护者后续裁决改为上游 expiresAt + 加密 HttpOnly Cookie + 每次受保护操作在线复核，详见 [GLN-016](gln-016-web-management.md)。MCP 独立短票按 exp 到期。上述生产验证缺口不妨碍本地阶段五功能施工，但不得作为真实线上验收通过。

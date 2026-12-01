@@ -25,31 +25,23 @@ GLN-015 的 OAuth 回调会：
 1. 用 authorization code + PKCE S256 向 Mira ID 换取短时 application access token；
 2. 用 `GET /v1/oauth/application-session` 再确认 identity；
 3. 核对 issuer / subject / client audience / APP_ID / expiry；
-4. **不保存 application access token**；
-5. 若 `GUANLAN_WEB_SESSION_SECRET` 配置有效，则由 Guanlan 自己签发最多 15 分钟的 `__Host-guanlan_manage` 管理 Cookie。
+4. 原子建立该账号及默认消费者的业务空间；
+5. 若 `GUANLAN_WEB_SESSION_SECRET` 配置有效，签发跟随 Mira ID 实际 expiresAt 的加密管理 Cookie。
 
-Cloud Auth 当前 `dev` 的 `ApplicationOAuthRepository.identity()` 明确把 `application_oauth_sessions.account_id` 作为 `subject` 返回；session 校验同时要求 access token secret 匹配、未撤销、未过期、账户 active，且应用实例/revision 仍匹配。因此管理 identity 只从该已验证 `subject` 派生：
+身份仅从 Mira ID 已确认的 subject 派生：accountId = consumerId = subject，权限限于自己的账户和当前消费者。拒绝 local-owner: 命名空间，所有表单/API 均不接受自报身份。
 
-- `accountId = subject`
-- `consumerId = subject`（沿用 GLN-015 首期稳定 consumer 决策）
-- management authority = 仅管理**自己的** account baseline 和**自己的** consumer increment
-- 页面/表单/API 都没有 accountId / consumerId 可选字段，不能指定兄弟 consumer 或其他账户。
+### 2026-12-01 维护者修订：跟随上游有效期
 
-管理 Cookie：
+取消观澜原先自行规定的 15 分钟 TTL，不再签发仅依赖本地签名的离线身份 Cookie。Mira ID OAuth V1 当前最长 3600 秒，以实际返回的 expiresAt 为准，不延长、不虚构 refresh token。
 
-- HMAC-SHA256 签名；
-- `HttpOnly; Secure; SameSite=Lax; Path=/`；
-- 仅包含 app-bound identity、签发/过期时间和固定的 self-management authority；
-- 不包含 Mira ID access token、AppSecret、密码或 MCP service credential；
-- 最大 TTL 15 分钟，不能自行 refresh；过期必须重新经过 Mira ID OAuth。
+- 管理 Cookie v2：HKDF-SHA256 派生独立 AES-256-GCM 密钥、随机 96-bit IV，AEAD 绑定 APP_ID、Origin、manifestRevision、Mira ID HTTPS issuer；HttpOnly、Secure、SameSite=Lax、Path=/。
+- 仅在加密 Cookie 中封装临时 application access token、subject、expiresAt；不写明文 Cookie、localStorage、D1、HTML、业务响应或日志。既有专用密钥配置不变。旧 HMAC Cookie 不再接受，升级时须重新登录一次。
+- 每次受保护管理读写以该临时 token 向配置的 Mira ID `GET /v1/oauth/application-session` 实时复核，确认 issuer、audience、appId、subject、expiry。拒绝、过期、主体不符直接 fail-closed；上游网络/服务故障返回 503，保留 Cookie 供重试。
+- 同源退出调用 `POST /v1/oauth/application-session/logout`，确认注销或凭据已无效后清 Cookie；不撤销 MCP 服务授权。上游注销失败显式反馈，不声称已成功撤销。
+- 应用级全部撤权、实例停用、密码更改等导致上游 application session 无效的行为，在下一次受保护操作生效；不承诺即时清除已渲染页面，也不改变独立 MCP 短票或单服务 grant 的撤权语义。
+- Owner 独立登录及其会话生命周期不变。
 
-### 撤销传播边界
-
-Guanlan 不保存 Mira ID access token，因此管理请求不会每次回查 `application-session`。Mira ID 在 Cookie 签发后发生的远端 revoke/disable，最坏在本地管理会话剩余 TTL 内生效，当前上限 **15 分钟**。本卡不虚构“即时跨服务撤销”。
-
-- 用户点击 `/manage/logout` 会立即清除本地 Cookie；
-- 全局紧急失效可轮换 `GUANLAN_WEB_SESSION_SECRET`；
-- 若未来产品要求秒级远端撤销，应设计可验证的 server-side session/revocation 合同，而不是持久化 Mira ID access token 到 localStorage/D1。
+此修订取代本卡原先不保留应用 token 的签名 Cookie 方案，仅加密封装用于 Web 在线复核，不改变 GLN-015 的 AppSecret、实例标识与 MCP 票据合同。参考 [Mira ID 应用 OAuth V1](https://github.com/uichat-mira/cloud-auth/blob/prod/docs/application-oauth-v1.md)。
 
 ## 3. 读取合同
 

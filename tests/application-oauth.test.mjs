@@ -84,7 +84,7 @@ test("OAuth start emits PKCE S256 and short-lived Secure HttpOnly flow cookies",
   assert.equal(response.headers.get("cache-control"), "no-store");
 });
 
-test("OAuth callback establishes a short-lived Guanlan management session without persisting the Mira ID token", async () => {
+test("OAuth callback seals the confirmed application token in a protected management cookie", async () => {
   const start = await handleApplicationOAuthRequest(
     new Request("https://guanlan.example" + APPLICATION_OAUTH_START_PATH),
     ENV,
@@ -147,7 +147,8 @@ test("OAuth callback establishes a short-lived Guanlan management session withou
   const html = await response.text();
   assert.match(html, /观澜已连接/);
   assert.match(html, /打开管理界面/);
-  assert.match(html, /临时 Mira ID access token 未持久化/);
+  assert.match(html, /管理会话跟随 Mira ID 的有效期/);
+  assert.equal(response.headers.get("set-cookie").includes(ACCESS_TOKEN),false);
   assert.match(response.headers.get("set-cookie"), /__Host-guanlan_manage=/);
   assert.equal(html.includes(ACCESS_TOKEN), false);
   assert.equal(html.includes("account-sensitive-id"), false);

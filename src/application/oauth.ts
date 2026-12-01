@@ -4,6 +4,7 @@ import { OWNER_PREFIX } from "../owner/credentials";
 import { subjectFromPrincipal } from "../subscriptions";
 import {
   issueManagementSessionCookie,
+  resolveMiraIdOrigin,
   type ManagementSessionEnv,
 } from "../manage/session";
 import {
@@ -62,23 +63,8 @@ export function resolveApplicationOAuthConfig(
   const instance = resolveApplicationInstance(env);
   if (!instance) return null;
 
-  let issuer: URL;
-  try {
-    issuer = new URL(env.CLOUD_AUTH_ISSUER ?? "");
-  } catch {
-    return null;
-  }
-  if (
-    issuer.protocol !== "https:" ||
-    issuer.username ||
-    issuer.password ||
-    issuer.pathname !== "/" ||
-    issuer.search ||
-    issuer.hash
-  ) {
-    return null;
-  }
-  return { instance, base: issuer.origin };
+  const base = resolveMiraIdOrigin(env.CLOUD_AUTH_ISSUER);
+  return base ? { instance, base } : null;
 }
 
 function base64url(bytes: Uint8Array): string {
@@ -364,6 +350,7 @@ export async function handleApplicationOAuthRequest(
       headers,
       identity.data,
       env,
+      parsed.data.access_token,
     );
 
     return resultPage(
@@ -371,10 +358,10 @@ export async function handleApplicationOAuthRequest(
       "success",
       "观澜已连接",
       managementReady
-        ? "Mira ID 已建立观澜的应用授权，业务空间已准备好，并为当前浏览器建立短时管理会话。"
+        ? "Mira ID 已建立观澜的应用授权，业务空间已准备好，并为当前浏览器建立管理会话。"
         : "Mira ID 已建立观澜的应用授权与服务关联，业务空间已准备好。你的 Mira 终端现在可以发现观澜新闻服务。",
       managementReady
-        ? "临时 Mira ID access token 未持久化；管理会话仅保存签名后的账户主体与短时权限。"
+        ? "管理会话跟随 Mira ID 的有效期，每次受保护操作复核授权；凭据仅封装在加密 HttpOnly Cookie 中。"
         : "授权完成；临时应用 access token 未写入 Cookie、D1 或浏览器存储。",
       headers,
       managementReady ? { href: "/manage", label: "打开管理界面" } : undefined,
